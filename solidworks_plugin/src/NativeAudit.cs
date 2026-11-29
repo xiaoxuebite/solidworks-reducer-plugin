@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -79,7 +79,59 @@ namespace ReducerSW {
                 throw new ArgumentException("Audit manifest must contain simple file names.");
             return Path.Combine(folder,filename);
         }
+        static Body2[] SolidBodies(Component2 component) {
+            object bodyInfo;
+            var bodies=component.GetBodies3((int)swBodyType_e.swSolidBody,out bodyInfo) as object[];
+            if(bodies==null||bodies.Length==0)
+                throw new InvalidOperationException("No solid bodies in "+component.Name2);
+            return bodies.Cast<Body2>().ToArray();
+        }
+        static Body2 AssemblyBodyCopy(Body2 body,MathTransform transform) {
+            var copy=body.Copy() as Body2;
+            if(copy==null||transform==null||!copy.ApplyTransform(transform))
+                throw new InvalidOperationException("Could not transform a temporary solid into assembly coordinates.");
+            return copy;
+        }
+        static double IntersectionVolume(Component2 first,Component2 second) {
+            var firstBodies=SolidBodies(first);
+            var secondBodies=SolidBodies(second);
+            var firstTransform=first.Transform2;
+            var secondTransform=second.Transform2;
+            double volume=0;
+            foreach(var a in firstBodies)foreach(var b in secondBodies) {
+                // A Boolean operation can consume its operands. Use fresh copies for every pair.
+                var source=AssemblyBodyCopy(a,firstTransform);
+                var tool=AssemblyBodyCopy(b,secondTransform);
+                int error;
+                var result=source.Operations2((int)swBodyOperationType_e.SWBODYINTERSECT,tool,out error) as object[];
+                if(error==(int)swBodyOperationError_e.swBodyOperationNoIntersect||
+                    error==(int)swBodyOperationError_e.swBodyOperationDisjointBodies)continue;
+                if(error!=(int)swBodyOperationError_e.swBodyOperationNoError)
+                    throw new InvalidOperationException("Solid intersection failed (SOLIDWORKS code "+error+").");
+                foreach(Body2 body in result??new object[0]) {
+                    if(body.GetType()!=(int)swBodyType_e.swSolidBody)continue;
+                    var properties=body.GetMassProperties(1.0) as double[];
+                    if(properties==null||properties.Length<4||Double.IsNaN(properties[3])||
+                        Double.IsInfinity(properties[3])||properties[3]<0)
+                        throw new InvalidOperationException("Could not measure the intersection volume.");
+                    volume+=properties[3]*1e9;
+                }
+            }
+            return volume;
+        }
+        static bool IsGearMesh(string first,string second) {
+            const string onePinion="drive_gear_shaft.SLDPRT",oneWheel="driven_gear.SLDPRT";
+            if ((String.Equals(first,onePinion,StringComparison.OrdinalIgnoreCase)&&String.Equals(second,oneWheel,StringComparison.OrdinalIgnoreCase))||
+                (String.Equals(first,oneWheel,StringComparison.OrdinalIgnoreCase)&&String.Equals(second,onePinion,StringComparison.OrdinalIgnoreCase)))return true;
+            const string input="input_shaft.SLDPRT",highWheel="high_wheel.SLDPRT";
+            if ((String.Equals(first,input,StringComparison.OrdinalIgnoreCase)&&String.Equals(second,highWheel,StringComparison.OrdinalIgnoreCase))||
+                (String.Equals(first,highWheel,StringComparison.OrdinalIgnoreCase)&&String.Equals(second,input,StringComparison.OrdinalIgnoreCase)))return true;
+            const string pinion="low_pinion.SLDPRT",wheel="low_wheel.SLDPRT";
+            return (String.Equals(first,pinion,StringComparison.OrdinalIgnoreCase)&&String.Equals(second,wheel,StringComparison.OrdinalIgnoreCase))||
+                (String.Equals(first,wheel,StringComparison.OrdinalIgnoreCase)&&String.Equals(second,pinion,StringComparison.OrdinalIgnoreCase));
+        }
         internal static List<object> ScanInterferences(AssemblyDoc assembly,List<string> issues) {
+            const double volumeTolerance=0.1;
             var reports=new List<object>();
             var detector=assembly.InterferenceDetectionManager;
             try {
@@ -92,10 +144,23 @@ namespace ReducerSW {
                     var first=pair[0] as Component2;var second=pair[1] as Component2;
                     if(first==null||second==null)continue;
                     string a=Path.GetFileName(first.GetPathName()),b=Path.GetFileName(second.GetPathName());
-                    double volume=hit.Volume*1e9;
+                    double reportedVolume=hit.Volume*1e9,volume=reportedVolume;
+                    if(volume>volumeTolerance&&IsGearMesh(a,b)) {
+                        try {
+                            volume=IntersectionVolume(first,second);
+                        } catch(Exception error) {
+                            string detail="齿轮啮合干涉复核失败："+a+" / "+b+"。"+error.Message;
+                            issues.Add(detail);
+                            reports.Add(new {first_file=a,second_file=b,detector_volume_mm3=reportedVolume,
+                                allowed=false,possible=hit.IsPossibleInterference,verification_error=detail});
+                            continue;
+                        }
+                        Console.WriteLine("Gear mesh overlap: "+a+" / "+b+" detector="+reportedVolume.ToString("0.###",CultureInfo.InvariantCulture)+
+                            " mm3, solid intersection="+volume.ToString("0.###",CultureInfo.InvariantCulture)+" mm3");
+                    }
                     reports.Add(new {first_file=a,second_file=b,volume_mm3=volume,
-                        allowed=false,possible=hit.IsPossibleInterference});
-                    if(volume>0.1)issues.Add("Solid interference: "+a+" / "+b+
+                        detector_volume_mm3=reportedVolume,allowed=false,possible=hit.IsPossibleInterference});
+                    if(volume>volumeTolerance)issues.Add("Solid interference: "+a+" / "+b+
                         " volume="+volume.ToString("0.###",CultureInfo.InvariantCulture)+" mm3");
                 }
             } finally {detector.Done();}

@@ -1,5 +1,15 @@
-param([string]$SolidWorksDir = 'E:\Program Files\SOLIDWORKS Corp24\SOLIDWORKS', [switch]$NoPromote)
+param([string]$SolidWorksDir, [switch]$NoPromote)
 $ErrorActionPreference = 'Stop'
+if (!$SolidWorksDir) {
+    $SolidWorksDir = Get-ChildItem 'HKLM:\SOFTWARE\SolidWorks' -ErrorAction SilentlyContinue |
+        Where-Object { $_.PSChildName -match '^SOLIDWORKS (\d{4})$' -and [int]$Matches[1] -ge 2024 } |
+        Sort-Object PSChildName -Descending |
+        ForEach-Object {
+            $folder = Get-ItemPropertyValue ($_.PSPath + '\Setup') -Name 'SolidWorks Folder' -ErrorAction SilentlyContinue
+            if ($folder -and (Test-Path -LiteralPath (Join-Path $folder 'api\redist\SolidWorks.Interop.sldworks.dll'))) { $folder }
+        } | Select-Object -First 1
+    if (!$SolidWorksDir) { throw 'SOLIDWORKS 2024 or later API files were not found. Pass -SolidWorksDir explicitly.' }
+}
 $redist = Join-Path $SolidWorksDir 'api\redist'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $bin = Join-Path $PSScriptRoot ('bin\' + (Get-Date -Format 'yyyyMMdd_HHmmss_fff'))
@@ -27,6 +37,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Launcher compilation failed' }
 Copy-Item -LiteralPath "$PSScriptRoot\src\Launcher.config" -Destination "$bin\ReducerLauncher.exe.config"
 & $compiler /nologo /platform:x64 /out:"$bin\ComProbe.exe" @refArgs "$PSScriptRoot\src\ComProbe.cs"
 if ($LASTEXITCODE -ne 0) { throw 'COM diagnostic compilation failed' }
-[IO.File]::WriteAllText((Join-Path $bin 'addin-dll.txt'), $addinDll)
+[IO.File]::WriteAllText((Join-Path $bin 'addin-dll.txt'), (Split-Path -Leaf $addinDll))
 Write-Host "Built: $bin"
-if (!$NoPromote) { [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'latest-build.txt'), $bin) }
+if (!$NoPromote) { [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'latest-build.txt'), (Join-Path 'bin' (Split-Path -Leaf $bin))) }

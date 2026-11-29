@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -279,7 +279,15 @@ namespace ReducerSW {
             doc.ClearSelection2(true);sketch.Select2(false,0);
             return doc.FeatureManager.FeatureCut3(true,false,dir,0,0,M(depth),0,false,false,false,false,0,0,false,false,false,false,false,true,true,true,true,false,0,0,false);
         }
-        // 每个特征之后核对一次整体包围盒（GetBodyBox 顺序为 Xmin,Ymin,Zmin,Xmax,Ymax,Zmax）。
+        static double HExtremeCoordinate(Body2 body,int bound) {
+            int axis=bound%3;
+            double direction=bound<3?-1:1;
+            double x,y,z;
+            if(!body.GetExtremePoint(axis==0?direction:0,axis==1?direction:0,axis==2?direction:0,out x,out y,out z))
+                throw new Exception("无法测量箱体实体极值，坐标索引："+bound);
+            return (axis==0?x:axis==1?y:z)*1000;
+        }
+        // 每个特征之后用实体极值检查包络，顺序为 Xmin,Ymin,Zmin,Xmax,Ymax,Zmax。
         // 包围盒是包络而不是等式：允许比包络小，不允许超出。肋板一旦被翻到反方向就会伸到
         // 箱体外面，这里能立刻指出是哪个特征、哪个坐标越界，而不是等最后才报"基准不符"。
         static void HCheckBounds(ModelDoc2 doc,HouseFeatureSpec spec,double[] expected) {
@@ -288,9 +296,9 @@ namespace ReducerSW {
             if(bodies==null)return;
             foreach(Body2 body in bodies) {
                 if(body==null)continue;
-                var box=(double[])body.GetBodyBox();
+
                 for(int i=0;i<6;i++) {
-                    double actual=box[i]*1000;
+                    double actual=HExtremeCoordinate(body,i);
                     bool lowerBound=(i<3);
                     bool outside=lowerBound?(actual<expected[i]-.3):(actual>expected[i]+.3);
                     if(outside)throw new Exception("Housing feature outside envelope: "+spec.name
@@ -437,8 +445,12 @@ namespace ReducerSW {
             string path=Path.Combine(output,name+".SLDPRT");Save(doc,path);
             var bodies=(object[])((PartDoc)doc).GetBodies2(0,false);
             if(bodies==null||bodies.Length!=1)throw new Exception("Housing must remain a single merged solid: "+name);
-            var bounds=(double[])((Body2)bodies[0]).GetBodyBox();
-            for(int i=0;i<6;i++)if(Math.Abs(bounds[i]*1000-expected[i])>.2)throw new Exception("Housing bounding datum mismatch: "+name+" coordinate "+i+" expected="+expected[i]+" actual="+(bounds[i]*1000));
+            var body=(Body2)bodies[0];
+            for(int i=0;i<6;i++) {
+                double actual=HExtremeCoordinate(body,i);
+                if(Math.Abs(actual-expected[i])>.2)
+                    throw new Exception("Housing bounding datum mismatch: "+name+" coordinate "+i+" expected="+expected[i]+" actual="+actual);
+            }
             metrics.Add(Metrics(doc,path));
             app.CloseDoc(doc.GetTitle());
             return path;

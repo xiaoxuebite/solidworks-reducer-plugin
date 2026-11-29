@@ -292,7 +292,10 @@ def build_housing(p, optimize=True):
     small_bore, large_bore = p.HIGH_BEARING['outer_diameter'], p.LOW_BEARING['outer_diameter']
     small_boss_r, large_boss_r = (small_bore+18)/2, (large_bore+18)/2
     pad_right = large_pad_center_x(large_x, large_boss_r)
-    pad_left, pad_y = -length/2+8, plate_width/2-12
+    pad_y = plate_width/2-12
+    # Keep the head, washer and nut outside the high-speed bearing boss.
+    pad_left = min(-length/2+8, small_x-small_boss_r-8)
+    plate_length = max(plate_length, 2*(max(abs(pad_left), abs(pad_right))+12))
     flange_bottom = axis-6
     bottom = []
 
@@ -403,7 +406,7 @@ def build_housing(p, optimize=True):
             inner_y, outer_y = side*wall_width/2, side*(width/2-3)
             profile = _polygon([[inner_y, radius-.2], [inner_y, roof(cx)-3], [outer_y, radius-.2]])
             add(top, label+'_Bearing_Cheek_Rib_'+str(side), profile, [cx-3, 0, 0], YZ, 6)
-    upper_pad_left = -plate_length/2+26.5
+    upper_pad_left = pad_left
     for i, (cx, cy, side) in enumerate([(upper_pad_left, pad_y, 'left'), (upper_pad_left, -pad_y, 'left'), (pad_right, pad_y, 'right'), (pad_right, -pad_y, 'right')]):
         add(top, 'Flange_Reinforcement_'+str(i+1), _d_pad(cx, cy, 12, 20, side), [0, 0, 6], XY, 11)
     inspection_start = [tangent_origin[i]-50*normal[i] for i in range(3)]
@@ -445,7 +448,9 @@ if __name__ == '__main__':
     import json
     from pathlib import Path
     import sys
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'model_generator'))
+    root = Path(__file__).resolve().parent
+    modules = root / 'model_generator'
+    sys.path.insert(0, str(modules if modules.is_dir() else root.parent / 'model_generator'))
     import shaft_params
     data = build_housing(shaft_params)
     print(json.dumps(dict(lower_features=len(data['lower']), upper_features=len(data['upper']),

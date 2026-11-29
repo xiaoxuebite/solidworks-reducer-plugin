@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -48,15 +48,16 @@ namespace ReducerSW {
             int twoStageDesign=commandGroup.AddCommandItem2("二级减速器设计",-1,"从输入工况到两级齿轮、三轴校核、说明书和总装","二级减速器设计",(int)ToolbarIcons.Command.TwoStageDesign,"TwoStageDesign","",3,3);
             int twoStage=commandGroup.AddCommandItem2("二级减速器建模",-1,"编辑二级减速器参数并生成零件和总装","二级减速器建模",(int)ToolbarIcons.Command.TwoStageModel,"TwoStage","",4,3);
             int import=commandGroup.AddCommandItem2("导入参数生成",-1,"打开建模参数或设计项目","导入参数生成",(int)ToolbarIcons.Command.Import,"Generate","",5,3);
-            if(design<0||editor<0||import<0||twoStage<0||twoStageDesign<0) throw new Exception("AddCommandItem2 failed.");
+            int remate=commandGroup.AddCommandItem2("仅装配",-1,"复用现有一级或二级模型零件并输出干涉复核报告","仅装配",(int)ToolbarIcons.Command.Assembly,"Remate","",6,3);
+            if(design<0||editor<0||import<0||twoStage<0||twoStageDesign<0||remate<0) throw new Exception("AddCommandItem2 failed.");
             commandGroup.HasMenu=true; commandGroup.HasToolbar=true;
             if(!commandGroup.Activate()) throw new Exception("Command group activation failed.");
-            int[] commands={commandGroup.get_CommandID(design),commandGroup.get_CommandID(editor),commandGroup.get_CommandID(twoStageDesign),commandGroup.get_CommandID(twoStage),commandGroup.get_CommandID(import)};
+            int[] commands={commandGroup.get_CommandID(design),commandGroup.get_CommandID(editor),commandGroup.get_CommandID(twoStageDesign),commandGroup.get_CommandID(twoStage),commandGroup.get_CommandID(import),commandGroup.get_CommandID(remate)};
             foreach(int type in new[]{1,2,3}) {
                 var tab=manager.AddCommandTab(type,title);
                 if(tab==null) throw new Exception("Cannot create command tab: "+type);
                 var box=tab.AddCommandTabBox();
-                if(!box.AddCommands(commands,new[]{2,2,2,2,2})) throw new Exception("Cannot add command tab button.");
+                if(!box.AddCommands(commands,new[]{2,2,2,2,2,2})) throw new Exception("Cannot add command tab button.");
                 tab.Visible=true;
                 if(app.ActiveDoc!=null && ((ModelDoc2)app.ActiveDoc).GetType()==type) tab.Active=true;
             }
@@ -88,6 +89,9 @@ namespace ReducerSW {
         public void EditParameters() {LaunchWindow("--editor");}
         public void TwoStage() {LaunchWindow("--editor \""+Path.Combine(Generator.ProjectRoot(),"parameters_two_stage.json")+"\"");}
         public void TwoStageDesign() {LaunchWindow("--two-design");}
+        public void Remate() {
+            LaunchWindow("--remate-window");
+        }
         public void Generate() {
             try {
                 string root = Generator.ProjectRoot();
@@ -364,10 +368,13 @@ namespace ReducerSW {
             var json=new JavaScriptSerializer();
             var p=json.Deserialize<Parameters>(File.ReadAllText(parameterFile)); Validate(p);
             if(p.schema_version==5)return GenerateTwoStage(app,p,parameterFile,outputRoot,addAssemblyMates);
+            if(p.hardware_version==1)SynchronizeImportedFlange(p);
+            SynchronizeHighCoverRelief(p);
+            Validate(p);
             // Unique output folders preserve previous generated and manually edited models.
             string output=Path.Combine(outputRoot,DateTime.Now.ToString("yyyyMMdd_HHmmss_fff")+"_"+Guid.NewGuid().ToString("N").Substring(0,6));
             Directory.CreateDirectory(output);
-            File.Copy(parameterFile,Path.Combine(output,"parameters.json"));
+            File.WriteAllText(Path.Combine(output,"parameters.json"),json.Serialize(p));
             var log=new List<string>();
             var metrics=new List<object>(); var partPaths=new List<string>();
             // Older generated documents may now contain user edits. Track only

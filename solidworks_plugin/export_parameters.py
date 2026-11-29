@@ -15,7 +15,8 @@ def build_parameters():
     返回值是纯 dict，不写文件，方便 export_all.py 在其上叠加新段。
     """
     # A fresh process ensures environment changes are never hidden by module caching.
-    sys.path.insert(0, str(ROOT.parent / 'model_generator'))
+    modules = ROOT / 'model_generator'
+    sys.path.insert(0, str(modules if modules.is_dir() else ROOT.parent / 'model_generator'))
     import shaft_params as p
     segments = [dict(s) for s in p.LOW_SHAFT_SEGMENTS]
     keys = []
@@ -67,6 +68,25 @@ def build_parameters():
         boss_depth=p.AXIAL_LAYOUT['outer_width'], mesh_center_y=p.AXIAL_LAYOUT['mesh_center_y'],
         low_bearing_width=p.LOW_BEARING['width'], high_bearing_width=p.HIGH_BEARING['width'],
         source='parametric_cover_start.py / parametric_housing_start.py / parametric_reducer_assembly.py')
+    high_cover = next(c for c in through if c["name"] == "high_through_cover")
+    high_steps = list(high_cover["inner_steps"])
+    high_sections = p.HIGH_SHAFT_SECTIONS
+    gear_index = next(i for i, section in enumerate(high_sections) if section["kind"] == "gear")
+    shaft_origin = assembly_layout["mesh_center_y"] + sum(s["length"] for s in high_sections[:gear_index]) + high_sections[gear_index]["length"]/2
+    cover_origin = assembly_layout["boss_depth"]/2 + high_cover["outer_steps"][0][1]
+    relief_end = high_steps[-1][2] + sum(step[2] for step in high_steps[:-1])
+    relief_start = relief_end - high_steps[-1][2]
+    station = cover_origin - shaft_origin
+    clearance_diameter = 0
+    for section in high_sections:
+        end = station + section["length"]
+        if min(end, relief_end) > max(station, relief_start) + 1e-8:
+            clearance_diameter = max(clearance_diameter, section["diameter"] + 1)
+        station = end
+    if clearance_diameter:
+        first, last, length = high_steps[-1]
+        high_steps[-1] = (max(first, clearance_diameter), max(last, clearance_diameter), length)
+        high_cover["inner_steps"] = high_steps
     payload = dict(schema_version=3, units='mm', source='model_generator/shaft_params.py',
                    shaft_segments=segments, keyways=keys,
                    blank_cover=dict(p.LOW_BLANK_COVER, total_thickness=7., step_height=4., recess_depth=.5),

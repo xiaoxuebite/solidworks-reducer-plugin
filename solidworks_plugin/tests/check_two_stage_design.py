@@ -4,7 +4,7 @@ import sys
 import tempfile
 
 PLUGIN = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PLUGIN.parent))
+sys.path[:0] = [str(PLUGIN.parent), str(PLUGIN)]
 
 from solidworks_plugin.design_bridge import handle_request
 from solidworks_plugin.two_stage_design import calculate

@@ -326,7 +326,7 @@ namespace ReducerSW {
                 dialog.SuspendLayout();
                 var tabs=new TabControl{Dock=DockStyle.Fill,Multiline=true};
                 dialog.Controls.Add(tabs);
-                string root=Directory.GetParent(Generator.ProjectRoot()).FullName;
+                string root=Generator.ProjectRoot();
                 string[] files={"kv-textbook-chart.png","gear-load-table-10-3.png","gear-load-table-10-4.png",
                     "gear-load-table-10-4-continuation.jpg","kfbeta-textbook-chart.png","reducer.jpg"};
                 string[] labels={"动载系数 Kᵥ","齿间载荷分配","接触齿向载荷分配","接触齿向载荷续表","弯曲齿向载荷分配","减速器轴系布置"};

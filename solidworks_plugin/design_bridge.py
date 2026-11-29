@@ -18,8 +18,8 @@ import sys
 import tempfile
 
 PLUGIN = Path(__file__).resolve().parent
-ROOT = PLUGIN.parent
-sys.path.insert(0, str(ROOT))
+if not (PLUGIN / 'complete_design.py').is_file():
+    sys.path.insert(0, str(PLUGIN.parent))
 
 from complete_design import (NOTICE, STATIC_RATINGS, _complete, _formula_notes, bearing_life,
                              bearing_loads, complete_design, geometry, shaft_stress)
@@ -410,7 +410,10 @@ def handle_request(request):
     _object(request, "请求")
     action = request.get("action")
     if isinstance(action, str) and action.startswith("two_"):
-        from solidworks_plugin.two_stage_design import handle_request as two_stage_request
+        if __package__:
+            from .two_stage_design import handle_request as two_stage_request
+        else:
+            from two_stage_design import handle_request as two_stage_request
         return two_stage_request(request)
     if action == "schema":
         # The public schema exposes the engine's choice catalog by reference.
@@ -461,7 +464,10 @@ def handle_request(request):
                     detail = (process.stderr or process.stdout or "参数文件未生成").strip().splitlines()[-1]
                     raise DesignInputError("原生参数校验失败：" + detail)
                 payload = json.loads(candidate.read_text(encoding="utf-8-sig"))
-                from solidworks_plugin.design_geometry import adapt_native_parameters
+                if __package__:
+                    from .design_geometry import adapt_native_parameters
+                else:
+                    from design_geometry import adapt_native_parameters
                 payload = adapt_native_parameters(payload, design)
                 for key in ("design_adjustments", "migration_notes"):
                     if payload.get(key):

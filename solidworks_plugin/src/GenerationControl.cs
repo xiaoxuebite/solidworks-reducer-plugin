@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,14 +14,17 @@ namespace ReducerSW {
         Label status;
         Button pause;
         Button stop;
-        string currentStep="正在准备建模…";
+        string currentStep;
+        volatile string operation;
         Point dragCursor;
         Point dragWindow;
         bool dragging;
         volatile bool paused;
         volatile bool stopRequested;
         volatile bool disposing;
-        GenerationControl() {
+        GenerationControl(bool assemblyOnly) {
+            operation=assemblyOnly?"装配":"建模";
+            currentStep="正在准备"+operation+"…";
             var area=Screen.FromPoint(Cursor.Position).WorkingArea;
             var ready=new TaskCompletionSource<bool>();
             windowThread=new Thread(()=>{
@@ -33,7 +36,7 @@ namespace ReducerSW {
                     ready.TrySetException(error);
                 } finally {
                     if(form!=null)form.Dispose();
-                    ready.TrySetException(new InvalidOperationException("建模进度窗口提前退出。"));
+                    ready.TrySetException(new InvalidOperationException("进度窗口提前退出。"));
                 }
             }) {IsBackground=true,Name="Reducer generation progress"};
             windowThread.SetApartmentState(ApartmentState.STA);
@@ -41,7 +44,7 @@ namespace ReducerSW {
             ready.Task.GetAwaiter().GetResult();
         }
         void BuildWindow(Rectangle area) {
-            form=new Form {Text="减速器建模进度",ClientSize=new Size(410,120),
+            form=new Form {Text="减速器"+operation+"进度",ClientSize=new Size(410,120),
                 StartPosition=FormStartPosition.Manual,TopMost=true,ControlBox=true,
                 MinimizeBox=true,MaximizeBox=false,ShowInTaskbar=true,
                 FormBorderStyle=FormBorderStyle.FixedSingle,Font=new Font("Microsoft YaHei UI",10)};
@@ -59,10 +62,10 @@ namespace ReducerSW {
                 var cursor=Cursor.Position;
                 form.Location=new Point(dragWindow.X+cursor.X-dragCursor.X,dragWindow.Y+cursor.Y-dragCursor.Y);};
             status.MouseUp+=(s,e)=>{dragging=false;};
-            pause=new Button {Dock=DockStyle.Fill,Text="暂停建模"};
-            pause.Click+=(s,e)=>{if(stopRequested)return;paused=!paused;pause.Text=paused?"继续建模":"暂停建模";
+            pause=new Button {Dock=DockStyle.Fill,Text="暂停"+operation};
+            pause.Click+=(s,e)=>{if(stopRequested)return;paused=!paused;pause.Text=(paused?"继续":"暂停")+operation;
                 status.Text=paused?currentStep+"\n等待当前操作结束后暂停…":currentStep;};
-            stop=new Button {Dock=DockStyle.Fill,Text="停止建模"};
+            stop=new Button {Dock=DockStyle.Fill,Text="停止"+operation};
             stop.Click+=(s,e)=>Stop();
             var actions=new TableLayoutPanel {Dock=DockStyle.Bottom,Height=46,Padding=new Padding(8,0,8,5),ColumnCount=2,RowCount=1};
             actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
@@ -78,9 +81,9 @@ namespace ReducerSW {
             form.AutoScaleMode=AutoScaleMode.Dpi;
             form.ResumeLayout(false);
         }
-        public static GenerationControl Start() {
-            if(current!=null)throw new InvalidOperationException("建模进度窗口已存在。");
-            current=new GenerationControl();
+        public static GenerationControl Start(bool assemblyOnly=false) {
+            if(current!=null)throw new InvalidOperationException("已有任务正在运行。");
+            current=new GenerationControl(assemblyOnly);
             return current;
         }
         void Post(Action action) {
@@ -90,7 +93,7 @@ namespace ReducerSW {
         void Stop() {
             stopRequested=true;
             pause.Enabled=stop.Enabled=false;
-            status.Text=currentStep+"\n正在停止建模，等待当前操作结束…";
+            status.Text=currentStep+"\n正在停止"+operation+"，等待当前操作结束…";
         }
         public static bool RequestStop() {
             var control=current;
@@ -99,6 +102,11 @@ namespace ReducerSW {
             control.Post(control.Stop);
             return true;
         }
+        public static void BeginAssembly() {
+            if(current==null)return;
+            current.operation="装配";
+            Checkpoint("正在准备装配…");
+        }
         public static void Checkpoint(string step) {
             var control=current;if(control==null)return;
             Application.DoEvents();
@@ -106,6 +114,9 @@ namespace ReducerSW {
             control.Post(()=>{
                 if(control.stopRequested)return;
                 control.currentStep=step;
+                control.form.Text="减速器"+control.operation+"进度";
+                control.pause.Text=(control.paused?"继续":"暂停")+control.operation;
+                control.stop.Text="停止"+control.operation;
                 control.status.Text=control.paused
                     ? step+(pausedAtCheckpoint?"\n已暂停":"\n等待当前操作结束后暂停…")
                     : step;
@@ -113,7 +124,7 @@ namespace ReducerSW {
             while(control.paused&&!control.stopRequested) {
                 Application.DoEvents();Thread.Sleep(80);
             }
-            if(control.stopRequested)throw new OperationCanceledException("建模已停止。已保存的文件保留在本次输出目录。");
+            if(control.stopRequested)throw new OperationCanceledException(control.operation+"已停止。已保存的文件保留在本次输出目录。");
         }
         public void Dispose() {
             if(disposing)return;

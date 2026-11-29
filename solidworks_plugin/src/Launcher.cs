@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -57,6 +57,23 @@ class Launcher
                 "请以管理员身份运行 install.ps1 更新系统注册，然后重启 SOLIDWORKS。";
         return "请保存文档并重启 SOLIDWORKS，然后重新加载插件。";
     }
+    static void RemateWindow(SldWorks app) {
+        string folder;
+        using(var picker=new FolderBrowserDialog {
+            Description="选择已有一级或二级模型目录（含 parameters.json 和 SOLIDWORKS 零件）",
+            ShowNewFolderButton=false
+        }) {
+            if(picker.ShowDialog()!=DialogResult.OK)return;
+            folder=picker.SelectedPath;
+        }
+
+        string name="reducer_assembly_remate_"+DateTime.Now.ToString("yyyyMMdd_HHmmss_fff")+"_"+Guid.NewGuid().ToString("N").Substring(0,8);
+        string assemblyPath=Path.Combine(folder,name+".SLDASM");
+        string reportPath=Path.Combine(folder,name+"_interference_report.json");
+        string summary=Generator.RemateWithReport(app,folder,assemblyPath,reportPath);
+        MessageBox.Show(summary,"仅装配",MessageBoxButtons.OK,
+            File.Exists(assemblyPath)?MessageBoxIcon.Information:MessageBoxIcon.Warning);
+    }
     [STAThread]
     static int Main(string[] args)
     {
@@ -90,7 +107,9 @@ class Launcher
             var app = (SldWorks)Marshal.GetActiveObject("SldWorks.Application");
             if (!app.RevisionNumber().StartsWith("32.")) throw new Exception("This build requires SOLIDWORKS 2024 (revision 32).");
             string root = Generator.ProjectRoot();
-            if(args.Length>1 && args[0]=="--remate-two-stage") {
+            if(args.Length>0 && args[0]=="--remate-window") {
+                RemateWindow(app);
+            } else if(args.Length>1 && args[0]=="--remate-two-stage") {
                 bool addMates=args.Length<3||args[2]!="--skip-mates";
                 var result=Generator.RemateTwoStage(app,args[1],addMates);
                 Console.WriteLine("Two-stage assembly: "+result.instances.Count+" components; "+result.mates.Count+" native mates.");
@@ -293,6 +312,7 @@ class Launcher
             return 2;
         } catch (Exception ex) {
             Console.Error.WriteLine(ex.ToString());
+            if(args.Length>0&&args[0]=="--remate-window")MessageBox.Show(ex.Message,"仅装配",MessageBoxButtons.OK,MessageBoxIcon.Error);
             if(args.Length>0&&(args[0]=="--design"||args[0]=="--two-design"||args[0]=="--editor"))System.Windows.Forms.MessageBox.Show(ex.Message,"减速器设计",System.Windows.Forms.MessageBoxButtons.OK,System.Windows.Forms.MessageBoxIcon.Error);
             return 1;
         }

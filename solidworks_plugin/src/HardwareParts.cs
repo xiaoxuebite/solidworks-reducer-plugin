@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -47,6 +47,41 @@ namespace ReducerSW {
         }
         static double HOilLevelCoverX(AuxiliarySpec cover,double seatX) {
             return seatX-2*OilRingSectionRadius-(cover.right_vertical_x-cover.upper_step_length);
+        }
+        static void SynchronizeImportedFlange(Parameters p) {
+            var housing=p.housing;
+            var datum=p.assembly_layout;
+            var bearing=p.bearings.First(b=>b.name=="high_bearing");
+            double limit=datum.high_center_x-(bearing.outer_diameter+18)/2-8;
+            foreach(var side in new[]{new {features=housing.lower,bounds=housing.expected_lower_bounds},
+                                      new {features=housing.upper,bounds=housing.expected_upper_bounds}}) {
+                double minimum=side.bounds[0];
+                foreach(var feature in side.features.Where(f=>HSource(f,"Flange_Fastener_Hole_"))) {
+                    foreach(var circle in feature.curves.Where(c=>c.kind=="circle"&&c.center[0]<datum.high_center_x&&Math.Abs(c.center[1])>1e-8)) {
+                        double oldX=circle.center[0];
+                        if(oldX<=limit)continue;
+                        double y=circle.center[1];
+                        var arcs=side.features.Where(f=>HSource(f,"Flange_Reinforcement_"))
+                            .SelectMany(f=>f.curves).Where(c=>c.kind=="arc"&&Math.Abs(c.start[0]-oldX)<1e-6&&
+                            Math.Abs(c.end[0]-oldX)<1e-6&&Math.Abs(c.mid[1]-y)<1e-6).ToArray();
+                        if(arcs.Length!=1)throw new ArgumentException("高速侧法兰孔无法和加强台对应，请重新导出箱体参数。");
+                        var arc=arcs[0];
+                        foreach(var pad in side.features.Where(f=>f.curves.Contains(arc)))
+                            foreach(var point in pad.curves.SelectMany(c=>new[]{c.start,c.end}).Where(a=>a!=null&&
+                                Math.Abs(a[0]-oldX)<1e-6&&Math.Abs(Math.Abs(a[1]-y)-Math.Abs(arc.start[1]-y))<1e-6))
+                                point[0]=limit;
+                        arc.mid[0]+=limit-oldX;
+                        circle.center[0]=limit;
+                        minimum=Math.Min(minimum,arc.mid[0]-.1);
+                    }
+                }
+                if(minimum>=side.bounds[0])continue;
+                double extension=minimum-side.bounds[0];
+                var flange=side.features.Single(f=>f.name=="Split_Flange_R10");
+                foreach(var point in flange.curves.SelectMany(c=>new[]{c.start,c.end,c.mid}).Where(a=>a!=null&&a[0]<0).Distinct())
+                    point[0]+=extension;
+                side.bounds[0]=minimum;
+            }
         }
         public static void ValidateHardwareInterfaces(Parameters p) {
             if(p.schema_version!=4||p.housing==null||p.assembly_layout==null||p.auxiliary==null)

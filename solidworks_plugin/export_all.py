@@ -30,7 +30,8 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT.parent / 'model_generator'))
+MODULES = ROOT / 'model_generator'
+sys.path.insert(0, str(MODULES if MODULES.is_dir() else ROOT.parent / 'model_generator'))
 
 import shaft_params as sp  # noqa: E402
 import export_parameters  # noqa: E402

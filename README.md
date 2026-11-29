@@ -5,6 +5,10 @@
 `solidworks_plugin/` 包含插件源码、构建脚本和样例。根目录的 Python 文件及 `model_generator/` 中的计算模块为插件提供参数计算与说明书功能，原生模型由 SOLIDWORKS API 生成。
 
 
+## 更新与反馈
+
+我会不定时继续更新这个插件。欢迎在 [GitHub Issues](https://github.com/xiaoxuebite/solidworks-reducer-plugin/issues) 反馈使用中遇到的问题，也欢迎提出改进建议。反馈时可以附上插件版本、SOLIDWORKS 版本、复现步骤和报错截图，方便我定位问题。
+
 ## 下载使用版
 
 从 [GitHub Releases](https://github.com/xiaoxuebite/solidworks-reducer-plugin/releases) 下载 Windows x64 预编译 ZIP。完整解压到当前账号可写的目录，再按包内 README 安装。需要 Python 3.12，Pillow 已随包提供。安装和卸载入口分别为 `setup.cmd` 和 `uninstall.cmd`。

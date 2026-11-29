@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -330,7 +330,8 @@ namespace ReducerSW {
             return transform;
         }
 
-        static TwoStageAssemblyResult TAssemble(SldWorks app,TwoStageSpec spec,IEnumerable<string> paths,string output,bool addMates) {
+        static TwoStageAssemblyResult TAssemble(SldWorks app,TwoStageSpec spec,IEnumerable<string> paths,string output,bool addMates,string assemblyPath=null,List<object> review=null) {
+            GenerationControl.BeginAssembly();
             var files=paths.ToArray();var plan=PlanTwoStageAssembly(spec,files);
             var doc=NewDocument(app,2,"reducer_assembly");ShowCosmeticThreads(doc);var assembly=(AssemblyDoc)doc;var math=(MathUtility)app.GetMathUtility();var components=new Dictionary<string,Component2>();
             try {
@@ -367,7 +368,8 @@ namespace ReducerSW {
                     }
                 }
                 if(addMates)GenerationControl.Checkpoint("正在添加总装配合");
-                var mates=addMates?MateTwoStage(app,doc,assembly,spec,components):new List<TwoStageMateRecord>();
+                string interferenceIssue=null;
+                var mates=addMates?MateTwoStage(app,doc,assembly,spec,components,out interferenceIssue,review):new List<TwoStageMateRecord>();
                 GenerationControl.Checkpoint("正在重建总装");
                 doc.ClearSelection2(true);if(!doc.EditRebuild3())throw new Exception("二级总装重建失败。");
                 if((assembly.GetComponents(true) as object[]??new object[0]).Length!=plan.Count)throw new Exception("二级总装顶层组件数与计划不符。");
@@ -377,29 +379,88 @@ namespace ReducerSW {
                 int namingPreference=(int)swUserPreferenceToggle_e.swExtRefUpdateCompNames;
                 bool previousNaming=app.GetUserPreferenceToggle(namingPreference);
                 app.SetUserPreferenceToggle(namingPreference,false);
+                if(assemblyPath==null)assemblyPath=Path.Combine(output,"reducer_assembly.SLDASM");
+                if(interferenceIssue!=null) {
+                    // Keep the trial angle and its active driving mate so the reported overlap can be inspected.
+                    assemblyPath=Path.Combine(output,"reducer_assembly_interference_"+Guid.NewGuid().ToString("N").Substring(0,8)+".SLDASM");
+                }
                 try {
                     ModelPresentation.NameAssemblyComponents(app,doc,plan,components,mates);
-                    Save(doc,Path.Combine(output,"reducer_assembly.SLDASM"));
+                    Save(doc,assemblyPath);
+                } catch(Exception error) {
+                    if(interferenceIssue==null||error is OperationCanceledException)throw;
+                    throw new Exception(interferenceIssue+System.Environment.NewLine+"诊断总装保存失败："+assemblyPath+
+                        System.Environment.NewLine+error.Message,error);
                 } finally {app.SetUserPreferenceToggle(namingPreference,previousNaming);}
+                if(interferenceIssue!=null)
+                    throw new Exception(interferenceIssue+System.Environment.NewLine+"已保存该角度的诊断总装："+assemblyPath);
                 return new TwoStageAssemblyResult{instances=plan,mates=mates};
             } finally {
                 app.CloseDoc(doc.GetTitle());
             }
         }
+        public static string RemateWithReport(SldWorks app,string folder,string assemblyPath,string reportPath) {
+            var review=new List<object>();
+            string status="passed",error=null;
+            int? stageCount=null;
+            int componentCount=0;
+            var json=new JavaScriptSerializer();
+            // Verify the report destination is writable before starting SOLIDWORKS work.
+            using(var stream=new FileStream(reportPath,FileMode.CreateNew,FileAccess.Write))
+            using(var writer=new StreamWriter(stream))writer.Write(json.Serialize(new {schema_version=1,status="running"}));
+            try {
+                var parameters=json.Deserialize<Parameters>(File.ReadAllText(Path.Combine(folder,"parameters.json")));
+                Validate(parameters);
+                stageCount=parameters.schema_version==5?2:1;
+                using(GenerationControl.Start(assemblyOnly:true)) {
+                    if(stageCount==2) {
+                        componentCount=RemateTwoStage(app,folder,true,assemblyPath,review).instances.Count;
+                    } else {
+                        var paths=Directory.GetFiles(folder,"*.SLDPRT").Where(path=>!Path.GetFileName(path).StartsWith("~$")).ToArray();
+                        componentCount=CreateTotalAssembly(app,parameters,paths,folder,true,assemblyPath,assembly=>{
+                            GenerationControl.Checkpoint("正在检查一级总装当前位置的干涉");
+                            var issues=new List<string>();
+                            var hits=NativeAudit.ScanInterferences(assembly,issues);
+                            review.Add(new {input_angle_deg=0.0,passed=issues.Count==0,interferences=hits,issues=issues});
+                            if(issues.Count>0) {
+                                status="failed";
+                                error=String.Join(System.Environment.NewLine,issues);
+                            }
+                        }).instances.Count;
+                    }
+                }
+            } catch(OperationCanceledException stopped) {
+                status="cancelled";error=stopped.Message;
+            } catch(Exception failed) {
+                status="failed";error=failed.Message;
+            }
+            bool saved=File.Exists(assemblyPath);
+            File.WriteAllText(reportPath,json.Serialize(new {
+                schema_version=1,status=status,source_directory=folder,stage_count=stageCount,
+                check_scope=stageCount==1?"static_assembly":stageCount==2?"sampled_motion":null,
+                assembly_path=saved?assemblyPath:null,angle_checks=review,error=error
+            }));
+            string outcome=saved?"已保存新总装"+(componentCount>0?"（"+componentCount+" 个零部件）":"")+"。\n"+assemblyPath:"";
+            if(error!=null)outcome=(saved?outcome+"\n\n":"")+error;
+            return outcome+"\n\n干涉复核报告\n"+reportPath;
+        }
         public static TwoStageAssemblyResult RemateTwoStage(SldWorks app,string output) {
             return RemateTwoStage(app,output,true);
         }
         public static TwoStageAssemblyResult RemateTwoStage(SldWorks app,string output,bool addMates) {
+            return RemateTwoStage(app,output,addMates,null,null);
+        }
+        internal static TwoStageAssemblyResult RemateTwoStage(SldWorks app,string output,bool addMates,string assemblyPath,List<object> review) {
             string folder=Path.GetFullPath(output);var json=new JavaScriptSerializer();
             var parameters=json.Deserialize<Parameters>(File.ReadAllText(Path.Combine(folder,"parameters.json")));
-            if(parameters.schema_version!=5)throw new ArgumentException("仅能重装配二级 schema v5 模型。");
+            if(parameters.schema_version!=5)throw new ArgumentException("此二级装配入口需要 schema v5 参数。");
             ValidateTwoStage(parameters.two_stage);
             var paths=Directory.GetFiles(folder,"*.SLDPRT").Where(path=>!Path.GetFileName(path).StartsWith("~$")).ToArray();
             var existing=new HashSet<IntPtr>((app.GetDocuments() as object[]??new object[0]).Select(DocumentIdentity));
             try {
-                var result=TAssemble(app,parameters.two_stage,paths,folder,addMates);
+                var result=TAssemble(app,parameters.two_stage,paths,folder,addMates,assemblyPath,review);
                 var manifestPath=Path.Combine(folder,"parts_manifest.json");
-                if(File.Exists(manifestPath)) {
+                if(assemblyPath==null&&File.Exists(manifestPath)) {
                     var manifest=json.Deserialize<Dictionary<string,object>>(File.ReadAllText(manifestPath));
                     manifest["schema_version"]=5;manifest["instances"]=result.instances;manifest["component_count"]=result.instances.Count;
                     manifest["top_level_mates"]=result.mates;manifest["assembly_mates_added"]=addMates;manifest["layout_scope"]=addMates?TwoStageMatedLayout:TwoStageFixedLayout;

@@ -1,10 +1,10 @@
 param(
-    [Parameter(Mandatory=$true)][string]$SolidWorksDir,
-    [Parameter(Mandatory=$true)][string]$OutputDirectory
+    [string]$SolidWorksDir,
+    [string]$OutputDirectory = (Join-Path $PSScriptRoot 'dist')
 )
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+$sourceRoot = if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'complete_design.py')) { $PSScriptRoot } else { Split-Path -Parent $PSScriptRoot }
 $output = New-Item -ItemType Directory -Path $OutputDirectory -Force
 $archive = Join-Path $output.FullName 'solidworks-reducer-plugin-windows-x64.zip'
 if (Test-Path -LiteralPath $archive) { throw "Choose a different output directory. File already exists: $archive" }
@@ -30,14 +30,14 @@ try {
     )
     $files += 'images/' + [string][char]0x9F7F + [char]0x8F6E + [char]0x6750 + [char]0x6599 + '.png'
     foreach ($file in $files) {
-        $destination = Join-Path $stage $file
+        $destination = Join-Path $plugin $file
         New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
-        Copy-Item -LiteralPath (Join-Path $root $file) -Destination $destination
+        Copy-Item -LiteralPath (Join-Path $sourceRoot $file) -Destination $destination
     }
     $scripts = @('build-paths.ps1','install.ps1','unregister.ps1','setup.ps1','run.ps1')
     Copy-Item -LiteralPath ($scripts | ForEach-Object { Join-Path $PSScriptRoot $_ }) -Destination $plugin
     Get-ChildItem -LiteralPath $PSScriptRoot -File |
-        Where-Object { $_.Extension -eq '.py' -or ($_.Extension -eq '.json' -and $_.Name -ne 'parameters.v1-backup.json') } |
+        Where-Object { ($_.Extension -eq '.py' -and $_.Name -notin $files) -or ($_.Extension -eq '.json' -and $_.Name -ne 'parameters.v1-backup.json') } |
         Copy-Item -Destination $plugin
     $sample = Join-Path $plugin 'parameters_two_stage.json'
     $sampleText = [IO.File]::ReadAllText($sample)
@@ -52,9 +52,12 @@ try {
         [IO.File]::WriteAllText((Join-Path $stage ($name + '.cmd')), $cmd)
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'build.ps1'), (Join-Path $PSScriptRoot 'src') -Destination $scratch -Recurse
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'build-paths.ps1') -Destination $scratch
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'material_catalog_defaults.json') -Destination $scratch
     # The build loads the add-in to generate its icon. Exit that process before cleanup.
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $scratch 'build.ps1') -SolidWorksDir $SolidWorksDir
+    $buildArgs = @()
+    if ($SolidWorksDir) { $buildArgs += @('-SolidWorksDir', $SolidWorksDir) }
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $scratch 'build.ps1') @buildArgs
     if ($LASTEXITCODE -ne 0) { throw 'Plugin build failed.' }
     . (Join-Path $PSScriptRoot 'build-paths.ps1')
     $build = Read-PluginPath (Join-Path $scratch 'latest-build.txt')
@@ -65,7 +68,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $plugin 'latest-build.txt'), 'bin')
     [IO.File]::WriteAllText((Join-Path $bin 'addin-dll.txt'), $addinName)
 
-    & py -3.12 -m pip install --disable-pip-version-check --only-binary=:all: --platform win_amd64 --python-version 3.12 --target (Join-Path $plugin 'runtime') 'Pillow==11.1.0'
+    Invoke-PluginPython -m pip install --disable-pip-version-check --only-binary=:all: --platform win_amd64 --python-version 3.12 --target (Join-Path $plugin 'runtime') -r (Join-Path $sourceRoot 'requirements.txt')
     if ($LASTEXITCODE -ne 0) { throw 'Could not package Pillow for 64-bit Python 3.12.' }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $tempArchive = Join-Path $scratch 'release.zip'

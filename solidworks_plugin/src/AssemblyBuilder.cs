@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -280,7 +280,7 @@ namespace ReducerSW {
         }
         // 圆柱面比圆边更适合做同轴心配合：面是 Mate 的常规选择对象。
         // CylinderParams 顺序为 [origin(3), axis(3), radius]，与 CircleParams 一致。
-        static Entity FindCylindricalFace(SldWorks app,Component2 component,double radius,double[] axis) {
+        static Entity FindCylindricalFace(SldWorks app,Component2 component,double radius,double[] axis,double[] axisPoint=null) {
             var math=(MathUtility)app.GetMathUtility();
             var transform=(MathTransform)component.Transform2;
             foreach(var body in ComponentBodies(component)) {
@@ -295,6 +295,14 @@ namespace ReducerSW {
                     var world=(double[])((MathVector)vector.MultiplyTransform(transform)).ArrayData;
                     double dot=world[0]*axis[0]+world[1]*axis[1]+world[2]*axis[2];
                     if(Math.Abs(Math.Abs(dot)-1)>1e-2)continue;
+                    if(axisPoint!=null) {
+                        var point=(MathPoint)math.CreatePoint(new[]{cp[0],cp[1],cp[2]});
+                        var center=(double[])((MathPoint)point.MultiplyTransform(transform)).ArrayData;
+                        double dx=center[0]-axisPoint[0],dy=center[1]-axisPoint[1],dz=center[2]-axisPoint[2];
+                        double axial=dx*axis[0]+dy*axis[1]+dz*axis[2];
+                        double radialSquared=dx*dx+dy*dy+dz*dz-axial*axial;
+                        if(radialSquared>M(.05)*M(.05))continue;
+                    }
                     return (Entity)face;
                 }
             }
@@ -565,6 +573,11 @@ namespace ReducerSW {
             return p.assembly_layout==null?"legacy catalog layout":"housing grounded; all other components constrained by native mates";
         }
         public static TotalAssemblyResult CreateTotalAssembly(SldWorks app,Parameters p,IEnumerable<string> partPaths,string output,bool addMates) {
+            return CreateTotalAssembly(app,p,partPaths,output,addMates,null,null);
+        }
+        static TotalAssemblyResult CreateTotalAssembly(SldWorks app,Parameters p,IEnumerable<string> partPaths,
+            string output,bool addMates,string assemblyPath,Action<AssemblyDoc> inspect) {
+            GenerationControl.BeginAssembly();
             var files=partPaths.ToArray();var result=new TotalAssemblyResult{instances=PlanAssembly(p,files)};
             bool nativeMating=p.schema_version>=4&&p.housing!=null&&p.assembly_layout!=null;
             var doc=NewDocument(app,2,"reducer_assembly");ShowCosmeticThreads(doc);var assembly=(AssemblyDoc)doc;var math=(MathUtility)app.GetMathUtility();var components=new Dictionary<string,Component2>();
@@ -641,9 +654,10 @@ namespace ReducerSW {
             app.SetUserPreferenceToggle(namingPreference,false);
             try {
                 ModelPresentation.NameAssemblyComponents(app,doc,result.instances,components,result.native_mates);
-                Save(doc,Path.Combine(output,"reducer_assembly.SLDASM"));
+                Save(doc,assemblyPath??Path.Combine(output,"reducer_assembly.SLDASM"));
             } catch {app.SetUserPreferenceToggle(namingPreference,previousNaming);throw;}
             ValidateAssemblyMates(doc);
+            if(inspect!=null)inspect(assembly);
             return result;
             } finally {
                 app.CloseDoc(doc.GetTitle());

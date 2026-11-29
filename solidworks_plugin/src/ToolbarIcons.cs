@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 
 namespace ReducerSW {
     internal static class ToolbarIcons {
-        internal enum Command { OneStageDesign, OneStageModel, TwoStageDesign, TwoStageModel, Import }
+        internal enum Command { OneStageDesign, OneStageModel, TwoStageDesign, TwoStageModel, Import, Assembly }
 
         static readonly Color Ink=Color.FromArgb(30,57,80);
         static readonly Color Blue=Color.FromArgb(45,120,188);
@@ -135,6 +135,7 @@ namespace ReducerSW {
                     g.DrawLine(outline,14,15,14,28);
                 }
             }
+            if(command==Command.Assembly)return;
             bool two=command==Command.TwoStageDesign||command==Command.TwoStageModel;
             using(var badge=new SolidBrush(two?Teal:Blue)) {
                 g.FillEllipse(Brushes.White,17,17,14,14);

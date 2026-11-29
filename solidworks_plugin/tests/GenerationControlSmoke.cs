@@ -34,7 +34,7 @@ class GenerationControlSmoke {
                     if(error!=null)throw error;
                 }
             };
-            using(var control=(IDisposable)start.Invoke(null,null)) {
+            using(var control=(IDisposable)start.Invoke(null,new object[]{false})) {
                 const string partStep="正在生成：输入轴";
                 const string assemblyStep="总装定位：高速大齿轮（2/103）";
                 checkpoint.Invoke(null,new object[]{partStep});
@@ -63,7 +63,7 @@ class GenerationControlSmoke {
                     Check(form.Controls.OfType<Label>().Single().Text==assemblyStep,"Resume did not show the named assembly step."));
             }
             foreach(bool closeWindow in new[]{false,true}) {
-                using(var control=(IDisposable)start.Invoke(null,null)) {
+                using(var control=(IDisposable)start.Invoke(null,new object[]{false})) {
                     onWindow(control,(form,pause,stop)=>{
                         pause.PerformClick();
                         if(closeWindow)form.Close();else stop.PerformClick();

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using SolidWorks.Interop.sldworks;
@@ -84,9 +84,9 @@ namespace ReducerSW {
             throw new Exception("装配配合失败："+label+"；"+String.Join("；",diagnostics));
         }
         static Feature TConcentric(SldWorks app,ModelDoc2 doc,AssemblyDoc assembly,
-            Component2 driver,Component2 driven,double driverRadius,double drivenRadius,string label) {
+            Component2 driver,Component2 driven,double driverRadius,double drivenRadius,string label,double[] axisPoint=null) {
             return TAddMate(app,doc,assembly,driven,()=>{
-                var a=FindCylindricalFace(app,driver,driverRadius,new[]{0.0,1.0,0.0});
+                var a=FindCylindricalFace(app,driver,driverRadius,new[]{0.0,1.0,0.0},axisPoint);
                 var b=FindCylindricalFace(app,driven,drivenRadius,new[]{0.0,1.0,0.0});
                 if(a==null||b==null)throw new Exception("未找到同轴圆柱面："+label+
                     "；基准="+DescribeCircles(app,driver)+"；组件="+DescribeCircles(app,driven));
@@ -137,8 +137,8 @@ namespace ReducerSW {
             if(phase.SetSystemValue3(angle,(int)swSetValueInConfiguration_e.swSetValue_InThisConfiguration,null)!=0||!doc.EditRebuild3())
                 throw new Exception("二级传动试转无法求解输入轴角度："+(angle*180/Math.PI).ToString("0.###")+"°");
         }
-        static void TReleaseMotion(ModelDoc2 doc,AssemblyDoc assembly,TwoStageSpec spec,
-            Dictionary<string,Component2> parts,Feature inputPhase) {
+        static string TReleaseMotion(ModelDoc2 doc,AssemblyDoc assembly,TwoStageSpec spec,
+            Dictionary<string,Component2> parts,Feature inputPhase,List<object> review) {
             var initial=parts.ToDictionary(part=>part.Key,part=>(double[])part.Value.Transform2.ArrayData);
             var input=parts["input_shaft"];
             var middle=parts["intermediate_shaft"];
@@ -153,7 +153,8 @@ namespace ReducerSW {
             var angles=new[]{0.0}.Concat(new[]{highPitch,lowPitchAtInput}.SelectMany(pitch=>
                 Enumerable.Range(1,4).Select(step=>pitch*step/4))).Distinct().OrderBy(angle=>angle);
             foreach(double angle in angles) {
-                string degrees=(angle*180/Math.PI).ToString("0.###")+"°";
+                double degreesValue=angle*180/Math.PI;
+                string degrees=degreesValue.ToString("0.###")+"°";
                 GenerationControl.Checkpoint("二级传动试转："+degrees);
                 TDrivePhase(doc,phase,angle);
                 double inputTurn=TShaftRotation(initial["input_shaft"],(double[])input.Transform2.ArrayData);
@@ -164,8 +165,16 @@ namespace ReducerSW {
                     Math.Abs(outputTurn+middleTurn*lowRatio)>1e-5)
                     throw new Exception("二级传动试转与齿数比不符，输入轴角度 "+degrees);
                 var issues=new List<string>();
-                var hits=NativeAudit.ScanInterferences(assembly,issues);
-                if(issues.Count>0)throw new Exception("二级传动试转在 "+degrees+" 检出干涉："+issues[0]);
+                List<object> hits;
+                try {
+                    hits=NativeAudit.ScanInterferences(assembly,issues);
+                } catch(Exception error) {
+                    if(review!=null)review.Add(new {input_angle_deg=degreesValue,passed=false,error=error.Message});
+                    return "二级传动试转在 "+degrees+" 无法完成干涉检查："+error.Message;
+                }
+                if(review!=null)review.Add(new {input_angle_deg=degreesValue,passed=issues.Count==0,interferences=hits,issues=issues});
+                if(issues.Count>0)
+                    return "二级传动试转在 "+degrees+" 干涉检查未通过："+String.Join("；",issues);
                 Console.WriteLine("Two-stage motion "+degrees+": interference detections="+hits.Count);
             }
             TDrivePhase(doc,phase,0);
@@ -179,20 +188,21 @@ namespace ReducerSW {
             foreach(var shaft in spec.shafts)
                 if(parts[shaft.name+"_shaft"].GetConstrainedStatus()!=(int)swConstrainedStatus_e.swUnderConstrained)
                     throw new Exception("二级轴系未保留旋转自由度："+shaft.name);
+            return null;
         }
         static List<TwoStageMateRecord> MateTwoStage(SldWorks app,ModelDoc2 doc,AssemblyDoc assembly,
-            TwoStageSpec spec,Dictionary<string,Component2> parts) {
+            TwoStageSpec spec,Dictionary<string,Component2> parts,out string interferenceIssue,List<object> review) {
             BatchNativeMates=true;
             try {
                 TwoStageMateNames=new HashSet<string>(AssemblyMateFeatures(doc).Select(f=>f.Name),StringComparer.Ordinal);
-                return MateTwoStageBatch(app,doc,assembly,spec,parts);
+                return MateTwoStageBatch(app,doc,assembly,spec,parts,out interferenceIssue,review);
             } finally {
                 TwoStageMateNames=null;
                 BatchNativeMates=false;
             }
         }
         static List<TwoStageMateRecord> MateTwoStageBatch(SldWorks app,ModelDoc2 doc,AssemblyDoc assembly,
-            TwoStageSpec spec,Dictionary<string,Component2> parts) {
+            TwoStageSpec spec,Dictionary<string,Component2> parts,out string interferenceIssue,List<object> review) {
             var mates=new List<TwoStageMateRecord>();var housing=parts["housing"];
             int light=assembly.GetLightWeightComponentCount();
             if(light>0){assembly.ResolveAllLightweight();doc.EditRebuild3();}
@@ -250,7 +260,8 @@ namespace ReducerSW {
             if(spec.hardware_version==2)TMateHardware(app,doc,assembly,spec,parts,mates);
             doc.ClearSelection2(true);if(!doc.EditRebuild3())throw new Exception("二级配合总装重建失败。");
             ValidateAssemblyMates(doc);
-            TReleaseMotion(doc,assembly,spec,parts,inputPhase);
+            interferenceIssue=TReleaseMotion(doc,assembly,spec,parts,inputPhase,review);
+            if(interferenceIssue!=null)return mates;
             foreach(var part in parts) {
                 if(part.Key=="housing")continue;
                 if(part.Value.IsFixed()||((part.Value.GetMates() as object[])??new object[0]).Length<2)

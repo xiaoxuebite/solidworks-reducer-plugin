@@ -39,11 +39,9 @@ foreach ($name in $parameterNames) {
     & $planTest $testParameters
     if ($LASTEXITCODE -ne 0) { throw "Assembly plan test failed: $name" }
 }
-$python = Join-Path (Split-Path $PSScriptRoot) '.venv-mcp\Scripts\python.exe'
-if (!(Test-Path -LiteralPath $python)) { $python = 'python' }
-& $python (Join-Path $PSScriptRoot 'tests\check_parameters.py') $launcher
+Invoke-PluginPython (Join-Path $PSScriptRoot 'tests\check_parameters.py') $launcher
 if ($LASTEXITCODE -ne 0) { throw 'Parameter rejection test failed.' }
-& $python (Join-Path $PSScriptRoot 'tests\check_housing_recipe.py')
+Invoke-PluginPython (Join-Path $PSScriptRoot 'tests\check_housing_recipe.py')
 if ($LASTEXITCODE -ne 0) { throw 'Housing recipe check failed.' }
 $housingTest = Join-Path $build 'HousingOptimizationSmoke.exe'
 & $compiler /nologo /platform:x64 /reference:System.Web.Extensions.dll /reference:$addin /out:$housingTest (Join-Path $PSScriptRoot 'tests\HousingOptimizationSmoke.cs')
@@ -61,7 +59,7 @@ $interop = Join-Path $build 'SolidWorks.Interop.sldworks.dll'
 if ($LASTEXITCODE -ne 0) { throw 'Design wizard test compilation failed.' }
 & $wizardTest
 if ($LASTEXITCODE -ne 0) { throw 'Design wizard smoke test failed.' }
-& $python (Join-Path $PSScriptRoot 'tests\check_two_stage_design.py')
+Invoke-PluginPython (Join-Path $PSScriptRoot 'tests\check_two_stage_design.py')
 if ($LASTEXITCODE -ne 0) { throw 'Two-stage design calculation and report test failed.' }
 $twoWizardTest = Join-Path $build 'TwoStageDesignWizardSmoke.exe'
 & $compiler /nologo /platform:x64 /reference:System.Web.Extensions.dll /reference:System.Windows.Forms.dll /reference:$interop /reference:$addin /out:$twoWizardTest (Join-Path $PSScriptRoot 'tests\TwoStageDesignWizardSmoke.cs')
@@ -72,7 +70,7 @@ if ($OutputDirectory) {
     $outputParameters = Join-Path $OutputDirectory 'parameters.json'
     $outputData = Get-Content -LiteralPath $outputParameters -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($outputData.schema_version -eq 5) {
-        & $python (Join-Path $PSScriptRoot 'tests\check_two_stage_native.py') $OutputDirectory
+        Invoke-PluginPython (Join-Path $PSScriptRoot 'tests\check_two_stage_native.py') $OutputDirectory
         if ($LASTEXITCODE -ne 0) { throw 'Native two-stage mate verification failed.' }
         return
     }
@@ -83,11 +81,11 @@ if ($OutputDirectory) {
         & $bearingPositionTest $outputParameters $OutputDirectory
         if ($LASTEXITCODE -ne 0) { throw 'Native bearing rolling positions/raceway geometry check failed.' }
     }
-    & $python (Join-Path $PSScriptRoot 'tests\check_manifest.py') $OutputDirectory
+    Invoke-PluginPython (Join-Path $PSScriptRoot 'tests\check_manifest.py') $OutputDirectory
     if ($LASTEXITCODE -ne 0) { throw 'Native model verification failed.' }
     $outputManifest = Get-Content -LiteralPath (Join-Path $OutputDirectory 'parts_manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($outputData.schema_version -eq 4 -and $outputManifest.native_mates -and (Test-Path -LiteralPath (Join-Path $OutputDirectory 'native_audit.json'))) {
-        & $python (Join-Path $PSScriptRoot 'tests\check_one_stage_native.py') $OutputDirectory
+        Invoke-PluginPython (Join-Path $PSScriptRoot 'tests\check_one_stage_native.py') $OutputDirectory
         if ($LASTEXITCODE -ne 0) { throw 'Native one-stage mate verification failed.' }
     }
     if (Test-Path -LiteralPath (Join-Path $OutputDirectory 'gear_section_audit.json')) {

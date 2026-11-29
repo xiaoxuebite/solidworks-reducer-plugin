@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -22,7 +22,10 @@ namespace ReducerSW {
         static DataGridView Grid() {
             var grid=new DataGridView{Dock=DockStyle.Fill,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,
                 AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,
-                ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.AutoSize};
+                ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.AutoSize,
+                AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells};
+            grid.DefaultCellStyle.WrapMode=DataGridViewTriState.True;
+            grid.ColumnHeadersDefaultCellStyle.WrapMode=DataGridViewTriState.True;
             grid.ColumnHeadersDefaultCellStyle.Padding=new Padding(3,5,3,5);
             return grid;
         }

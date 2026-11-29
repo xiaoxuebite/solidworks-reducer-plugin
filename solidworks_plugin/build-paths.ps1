@@ -5,3 +5,12 @@ function Read-PluginPath([string]$PointerFile) {
     }
     return [IO.Path]::GetFullPath($path)
 }
+
+function Invoke-PluginPython {
+    if ($env:REDUCER_SW_PYTHON) {
+        $python = [Environment]::ExpandEnvironmentVariables($env:REDUCER_SW_PYTHON.Trim().Trim('"'))
+        & $python @args
+    } else {
+        & py.exe -3.12 @args
+    }
+}

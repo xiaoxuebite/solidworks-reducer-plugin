@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -9,6 +9,24 @@ namespace ReducerSW {
     public static partial class Generator {
         static void RegisterName(HashSet<string> names,string name) {
             if(String.IsNullOrEmpty(name) || !System.Text.RegularExpressions.Regex.IsMatch(name,@"\A[a-zA-Z][a-zA-Z0-9_]{0,63}\z") || System.Text.RegularExpressions.Regex.IsMatch(name,@"\A(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\z",System.Text.RegularExpressions.RegexOptions.IgnoreCase) || !names.Add(name)) throw new ArgumentException("零件名称必须唯一，只能包含字母、数字、下划线，且不能是系统保留名称。");
+        }
+        static void SynchronizeHighCoverRelief(Parameters p) {
+            if(p.assembly_layout==null||p.gears==null)return;
+            var cover=(p.through_covers??new ThroughCover[0]).FirstOrDefault(c=>c.name=="high_through_cover");
+            if(cover==null||cover.inner_steps.Length<=5)return;
+            var plan=PlanAssembly(p,new[]{"drive_gear_shaft.SLDPRT","high_through_cover.SLDPRT"});
+            double position=plan[1].y-plan[0].y;
+            var relief=cover.inner_steps.Last();
+            double end=Math.Min(cover.inner_steps.Sum(s=>s[2]),cover.outer_steps.Sum(s=>s[1]));
+            double start=cover.inner_steps.Take(cover.inner_steps.Length-1).Sum(s=>s[2]);
+            foreach(var section in p.gears.high_sections) {
+                double next=position+section.length;
+                if(Math.Min(next,end)>Math.Max(position,start)+1e-8) {
+                    relief[0]=Math.Max(relief[0],section.diameter+1);
+                    relief[1]=Math.Max(relief[1],section.diameter+1);
+                }
+                position=next;
+            }
         }
         static void ValidateRotaryParts(Parameters p,HashSet<string> names) {
             foreach(var cover in p.through_covers??new ThroughCover[0]) {

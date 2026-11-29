@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -95,7 +95,10 @@ namespace ReducerSW {
         DataGridView Page(string name) {
             var grid=new DataGridView{Dock=DockStyle.Fill,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,
                 AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,
-                ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.AutoSize};
+                ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.AutoSize,
+                AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells};
+            grid.DefaultCellStyle.WrapMode=DataGridViewTriState.True;
+            grid.ColumnHeadersDefaultCellStyle.WrapMode=DataGridViewTriState.True;
             grid.DefaultCellStyle.Alignment=DataGridViewContentAlignment.MiddleLeft;
             grid.DefaultCellStyle.Padding=new Padding(6,0,6,0);
             grid.ColumnHeadersDefaultCellStyle.Alignment=DataGridViewContentAlignment.MiddleLeft;
@@ -136,8 +139,8 @@ namespace ReducerSW {
             var clip=e.Graphics.Save();e.Graphics.SetClip(e.CellBounds);
             span.Inflate(-6,0);
             TextRenderer.DrawText(e.Graphics,label,e.CellStyle.Font??grid.Font,span,e.CellStyle.ForeColor,
-                TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|
-                TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+                TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.WordBreak|
+                TextFormatFlags.PreserveGraphicsClipping|TextFormatFlags.NoPrefix);
             e.Graphics.Restore(clip);e.Handled=true;
         }
         static void Add(DataGridView grid,string item,object target,params string[] properties) {

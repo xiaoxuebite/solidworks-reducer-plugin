@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using SolidWorks.Interop.sldworks;
@@ -29,8 +29,11 @@ namespace ReducerSW {
         static void OConcentricAxial(SldWorks app,ModelDoc2 doc,AssemblyDoc assembly,
             Component2 driver,Component2 driven,double driverRadius,double drivenRadius,
             Component2 axialDatum,string label,List<TwoStageMateRecord> records) {
+            var placement=(double[])driven.Transform2.ArrayData;
+            double[] housingAxis=Object.ReferenceEquals(driver,axialDatum)&&driver.Name2.StartsWith("housing",StringComparison.Ordinal)
+                ? new[]{placement[9],placement[10],placement[11]} : null;
             ORecord(records,driver,driven,"concentric",TConcentric(app,doc,assembly,driver,driven,
-                driverRadius,drivenRadius,label+"_axis"));
+                driverRadius,drivenRadius,label+"_axis",housingAxis));
             double distance=Math.Abs(((double[])driven.Transform2.ArrayData)[10]-((double[])axialDatum.Transform2.ArrayData)[10])*1000;
             ORecord(records,axialDatum,driven,distance<1e-6?"coincident":"distance",
                 TPlaneMate(app,doc,assembly,axialDatum,OPlaneForWorldAxis(axialDatum,1),
