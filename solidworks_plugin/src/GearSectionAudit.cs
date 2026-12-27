@@ -137,7 +137,7 @@ namespace ReducerSW {
             return Math.Abs(sum/2)-Math.PI*radius*radius-keyway;
         }
         public static string Run(SldWorks app,string directory) {
-            string folder=Path.GetFullPath(directory),path=Path.Combine(folder,"driven_gear.SLDPRT");
+            string folder=Path.GetFullPath(directory),path=ModelPresentation.FindModel(folder,"driven_gear.SLDPRT")??ModelPresentation.OutputPath(folder,"driven_gear.SLDPRT");
             string reportPath=Path.Combine(folder,"gear_section_audit.json");
             var json=new JavaScriptSerializer{MaxJsonLength=32*1024*1024};
             var parameters=json.Deserialize<Parameters>(File.ReadAllText(Path.Combine(folder,"parameters.json")));

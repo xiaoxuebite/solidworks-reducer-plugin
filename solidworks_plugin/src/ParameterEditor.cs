@@ -16,7 +16,7 @@ namespace ReducerSW {
         public string ModelOutputRoot {get; private set;}
         public bool AddAssemblyMates {get{return addMates.Checked;}}
         internal static CheckBox CreateMateOption(DockStyle dock) {
-            return new CheckBox{Text="添加装配配合（取消勾选时按计算位置固定零件）",
+            return new CheckBox{Text=PluginLanguage.Text("添加装配配合（取消勾选时按计算位置固定零件）","Add mates (clear to fix components at their calculated positions)"),
                 Checked=true,Dock=dock,AutoSize=true,Padding=new Padding(12,6,8,6)};
         }
         static DataGridView Grid() {
@@ -32,7 +32,7 @@ namespace ReducerSW {
         static void Columns(DataGridView grid, params string[] names) { foreach(string name in names) grid.Columns.Add(name,name); }
         static double Number(DataGridView grid,int row,int column) {
             double value;
-            if(!Double.TryParse(Convert.ToString(grid.Rows[row].Cells[column].Value),out value) || Double.IsNaN(value) || Double.IsInfinity(value)) throw new ArgumentException("请检查“"+grid.Columns[column].HeaderText+"”第 "+(row+1)+" 行的数值。");
+            if(!Double.TryParse(Convert.ToString(grid.Rows[row].Cells[column].Value),out value) || Double.IsNaN(value) || Double.IsInfinity(value)) throw new ArgumentException(PluginLanguage.Text("请检查“","Check \"")+grid.Columns[column].HeaderText+PluginLanguage.Text("”第 ","\" at row ")+(row+1)+PluginLanguage.Text(" 行的数值。"," for a valid number."));
             return value;
         }
         public ParameterEditor(string file) : this(file,false) {}
@@ -41,46 +41,46 @@ namespace ReducerSW {
             Generator.Validate(parameters);
             SuspendLayout();
             ToolbarIcons.ApplyWindowIcon(this);
-            Text="一级减速器 — 参数化建模（mm）"; Width=1000; Height=620; MinimumSize=new Size(800,500); StartPosition=FormStartPosition.CenterScreen;
+            Text=PluginLanguage.Text("一级减速器 — 参数化建模（mm）","One-stage reducer — Parametric modeling (mm)"); Width=1000; Height=620; MinimumSize=new Size(800,500); StartPosition=FormStartPosition.CenterScreen;
             Font=new Font("Microsoft YaHei UI",10);
             var tabs=new TabControl{Dock=DockStyle.Fill};
-            foreach(var item in new[]{Tuple.Create("从动轴",shaft),Tuple.Create("键槽",keys),Tuple.Create("闷盖",covers),Tuple.Create("轴套与调整环",rings),Tuple.Create("通盖",through),Tuple.Create("油封轴径",seals),Tuple.Create("旋转截面",sections),Tuple.Create("总装基准",datums)}) {
+            foreach(var item in new[]{Tuple.Create(PluginLanguage.Text("从动轴","Driven shaft"),shaft),Tuple.Create(PluginLanguage.Text("键槽","Keyways"),keys),Tuple.Create(PluginLanguage.Text("闷盖","Blind covers"),covers),Tuple.Create(PluginLanguage.Text("轴套与调整环","Sleeve and adjusting rings"),rings),Tuple.Create(PluginLanguage.Text("通盖","Through covers"),through),Tuple.Create(PluginLanguage.Text("油封轴径","Oil seal shaft diameters"),seals),Tuple.Create(PluginLanguage.Text("旋转截面","Revolved profiles"),sections),Tuple.Create(PluginLanguage.Text("总装基准","Assembly datums"),datums)}) {
                 var page=new TabPage(item.Item1); page.Controls.Add(item.Item2); tabs.TabPages.Add(page);
             }
-            Columns(shaft,"轴段","直径","长度"); shaft.Columns[0].ReadOnly=true;
+            Columns(shaft,PluginLanguage.Text("轴段","Segment"),PluginLanguage.Text("直径","Diameter"),PluginLanguage.Text("长度","Length")); shaft.Columns[0].ReadOnly=true;
             for(int i=0;i<parameters.shaft_segments.Length;i++) shaft.Rows.Add(i+1,parameters.shaft_segments[i].diameter,parameters.shaft_segments[i].length);
             if(parameters.gears!=null) {
-                foreach(var item in new[]{Tuple.Create("高速齿轮轴",highShaft),Tuple.Create("高速轴键槽",highKeys),Tuple.Create("齿轮副",gearData)}) {
+                foreach(var item in new[]{Tuple.Create(PluginLanguage.Text("高速齿轮轴","High-speed pinion shaft"),highShaft),Tuple.Create(PluginLanguage.Text("高速轴键槽","High-speed shaft keyway"),highKeys),Tuple.Create(PluginLanguage.Text("齿轮副","Gear pair"),gearData)}) {
                     var page=new TabPage(item.Item1);page.Controls.Add(item.Item2);tabs.TabPages.Add(page);
                 }
-                Columns(highShaft,"轴段","类型","直径","长度");highShaft.Columns[0].ReadOnly=true;highShaft.Columns[1].ReadOnly=true;
+                Columns(highShaft,PluginLanguage.Text("轴段","Segment"),PluginLanguage.Text("类型","Type"),PluginLanguage.Text("直径","Diameter"),PluginLanguage.Text("长度","Length"));highShaft.Columns[0].ReadOnly=true;highShaft.Columns[1].ReadOnly=true;
                 var g=parameters.gears;
                 for(int i=0;i<g.high_sections.Length;i++) {
-                    var s=g.high_sections[i];int row=highShaft.Rows.Add(i+1,s.kind=="gear"?"整体齿轮":"圆柱轴段",s.diameter,s.length);
+                    var s=g.high_sections[i];int row=highShaft.Rows.Add(i+1,s.kind=="gear"?PluginLanguage.Text("整体齿轮","Integral pinion"):PluginLanguage.Text("圆柱轴段","Cylindrical segment"),s.diameter,s.length);
                     if(s.kind=="gear")highShaft.Rows[row].Cells[2].ReadOnly=true;
                 }
-                Columns(highKeys,"段内起点","总长度","宽度","切入深度");
+                Columns(highKeys,PluginLanguage.Text("段内起点","Start within segment"),PluginLanguage.Text("总长度","Overall length"),PluginLanguage.Text("宽度","Width"),PluginLanguage.Text("切入深度","Cut depth"));
                 var k=g.high_keyway;highKeys.Rows.Add(k.start,k.length,k.width,k.depth);
-                Columns(gearData,"参数","数值","来源");gearData.Columns[0].ReadOnly=true;gearData.Columns[2].ReadOnly=true;
-                string[] labels={"模数","压力角（度）","小齿轮齿数","大齿轮齿数","大齿轮齿宽","大齿轮轴孔","键槽宽度","轮毂键槽深度","大齿轮相位（度）"};
+                Columns(gearData,PluginLanguage.Text("参数","Parameter"),PluginLanguage.Text("数值","Value"),PluginLanguage.Text("来源","Source"));gearData.Columns[0].ReadOnly=true;gearData.Columns[2].ReadOnly=true;
+                string[] labels={PluginLanguage.Text("模数","Module"),PluginLanguage.Text("压力角（度）","Pressure angle (deg)"),PluginLanguage.Text("小齿轮齿数","Pinion teeth"),PluginLanguage.Text("大齿轮齿数","Gear teeth"),PluginLanguage.Text("大齿轮齿宽","Gear face width"),PluginLanguage.Text("大齿轮轴孔","Gear bore"),PluginLanguage.Text("键槽宽度","Keyway width"),PluginLanguage.Text("轮毂键槽深度","Hub keyway depth"),PluginLanguage.Text("大齿轮相位（度）","Gear phase (deg)")};
                 double[] values={g.module,g.pressure_angle,g.pinion_teeth,g.driven_teeth,g.driven_width,g.driven_bore,g.driven_key_width,g.driven_key_depth,g.driven_mesh_phase_deg};
                 for(int i=0;i<labels.Length;i++) {
                     bool linked=i==5||i==6||i==7;
                     bool source=parameters.housing!=null&&(i==0||i==2||i==3||i==4);
-                    int row=gearData.Rows.Add(labels[i],values[i],linked?"联动轴和齿轮平键":source?"随箱体设计导入":"可编辑");
+                    int row=gearData.Rows.Add(labels[i],values[i],linked?PluginLanguage.Text("联动轴和齿轮平键","Linked to the shaft and gear key"):source?PluginLanguage.Text("随箱体设计导入","Imported with the housing design"):PluginLanguage.Text("可编辑","Editable"));
                     gearData.Rows[row].Cells[1].ReadOnly=linked||source;
                 }
                 if(parameters.housing!=null)foreach(DataGridViewRow row in highShaft.Rows)if(g.high_sections[row.Index].kind=="gear")row.Cells[3].ReadOnly=true;
             }
             if((parameters.bearings??new BearingSpec[0]).Length>0) {
-                var page=new TabPage("轴承");page.Controls.Add(bearingData);tabs.TabPages.Add(page);
-                Columns(bearingData,"零件","型号 / 说明","内径","外径","宽度");bearingData.Columns[0].ReadOnly=true;
-                foreach(var b in parameters.bearings)bearingData.Rows.Add(b.name,b.catalog_name,b.inner_diameter,b.outer_diameter,b.width);
+                var page=new TabPage(PluginLanguage.Text("轴承","Bearings"));page.Controls.Add(bearingData);tabs.TabPages.Add(page);
+                Columns(bearingData,PluginLanguage.Text("零件","Part"),PluginLanguage.Text("型号 / 说明","Model / description"),PluginLanguage.Text("内径","Inner diameter"),PluginLanguage.Text("外径","Outer diameter"),PluginLanguage.Text("宽度","Width"));bearingData.Columns[0].ReadOnly=true;
+                foreach(var b in parameters.bearings)bearingData.Rows.Add(ModelPresentation.Name(b.name),b.catalog_name,b.inner_diameter,b.outer_diameter,b.width);
                 // Bearing bores and housing seats are one imported design. A new
                 // bearing size requires regenerating the housing recipe too.
                 if(parameters.housing!=null)bearingData.ReadOnly=true;
             }
-            Columns(keys,"所在轴段","段内起点","总长度","宽度","切入深度");
+            Columns(keys,PluginLanguage.Text("所在轴段","Shaft segment"),PluginLanguage.Text("段内起点","Start within segment"),PluginLanguage.Text("总长度","Overall length"),PluginLanguage.Text("宽度","Width"),PluginLanguage.Text("切入深度","Cut depth"));
             foreach(var key in parameters.keyways) {
                 double offset=0; int index=-1;
                 for(int i=0;i<parameters.shaft_segments.Length;i++) {
@@ -88,62 +88,62 @@ namespace ReducerSW {
                     if(key.start>=offset-1e-8 && key.start+key.length<=offset+s.length+1e-8 && Math.Abs(key.diameter-s.diameter)<1e-8) {index=i;break;}
                     offset+=s.length;
                 }
-                if(index<0) throw new ArgumentException("键槽无法匹配轴段。");
+                if(index<0) throw new ArgumentException(PluginLanguage.Text("键槽无法匹配轴段。","The keyway does not fit a shaft segment."));
                 keys.Rows.Add(index+1,key.start-offset,key.length,key.width,key.depth);
             }
-            Columns(covers,"零件","外径","台阶直径","凹槽直径","总厚度","台阶高度","凹槽深度"); covers.Columns[0].ReadOnly=true;
-            foreach(var pair in new[]{Tuple.Create("低速轴闷盖",parameters.blank_cover),Tuple.Create("高速轴闷盖",parameters.high_blank_cover)}) {
+            Columns(covers,PluginLanguage.Text("零件","Part"),PluginLanguage.Text("外径","Outer diameter"),PluginLanguage.Text("台阶直径","Pilot diameter"),PluginLanguage.Text("凹槽直径","Recess diameter"),PluginLanguage.Text("总厚度","Overall thickness"),PluginLanguage.Text("台阶高度","Pilot height"),PluginLanguage.Text("凹槽深度","Recess depth")); covers.Columns[0].ReadOnly=true;
+            foreach(var pair in new[]{Tuple.Create(PluginLanguage.Text("低速轴闷盖","Low-speed blind cover"),parameters.blank_cover),Tuple.Create(PluginLanguage.Text("高速轴闷盖","High-speed blind cover"),parameters.high_blank_cover)}) {
                 var c=pair.Item2; if(c!=null) covers.Rows.Add(pair.Item1,c.outer_diameter,c.step_diameter,c.inner_recess_diameter,c.total_thickness,c.step_height,c.recess_depth);
             }
-            Columns(rings,"零件标识","外径","内径","厚度","倒角"); rings.Columns[0].ReadOnly=true;
-            foreach(var r in parameters.accessories??new Ring[0]) rings.Rows.Add(r.name,r.outer_diameter,r.inner_diameter,r.thickness,r.chamfer);
-            Columns(through,"零件","台阶类型","序号","起始直径","终止直径","长度");foreach(int i in new[]{0,1,2})through.Columns[i].ReadOnly=true;
-            Columns(seals,"通盖","油封孔径 / 轴径","联动来源");seals.Columns[0].ReadOnly=true;seals.Columns[2].ReadOnly=true;
+            Columns(rings,PluginLanguage.Text("零件标识","Part name"),PluginLanguage.Text("外径","Outer diameter"),PluginLanguage.Text("内径","Inner diameter"),PluginLanguage.Text("厚度","Thickness"),PluginLanguage.Text("倒角","Chamfer")); rings.Columns[0].ReadOnly=true;
+            foreach(var r in parameters.accessories??new Ring[0]) rings.Rows.Add(ModelPresentation.Name(r.name),r.outer_diameter,r.inner_diameter,r.thickness,r.chamfer);
+            Columns(through,PluginLanguage.Text("零件","Part"),PluginLanguage.Text("台阶类型","Step type"),PluginLanguage.Text("序号","Index"),PluginLanguage.Text("起始直径","Start diameter"),PluginLanguage.Text("终止直径","End diameter"),PluginLanguage.Text("长度","Length"));foreach(int i in new[]{0,1,2})through.Columns[i].ReadOnly=true;
+            Columns(seals,PluginLanguage.Text("通盖","Through covers"),PluginLanguage.Text("油封孔径 / 轴径","Seal bore / shaft diameter"),PluginLanguage.Text("联动来源","Linked to"));seals.Columns[0].ReadOnly=true;seals.Columns[2].ReadOnly=true;
             foreach(var c in parameters.through_covers??new ThroughCover[0]) {
                 for(int i=0;i<c.outer_steps.Length;i++) {
-                    int row=through.Rows.Add(c.name,"外台阶",i+1,c.outer_steps[i][0],c.outer_steps[i][0],c.outer_steps[i][1]);
+                    int row=through.Rows.Add(ModelPresentation.Name(c.name),PluginLanguage.Text("外台阶","Outer step"),i+1,c.outer_steps[i][0],c.outer_steps[i][0],c.outer_steps[i][1]);
                     through.Rows[row].Tag=Tuple.Create(c,true,i);through.Rows[row].Cells[4].ReadOnly=true;
                 }
                 for(int i=0;i<c.inner_steps.Length;i++) {
-                    int row=through.Rows.Add(c.name,"内腔",i+1,c.inner_steps[i][0],c.inner_steps[i][1],c.inner_steps[i][2]);
+                    int row=through.Rows.Add(ModelPresentation.Name(c.name),PluginLanguage.Text("内腔","Inner cavity"),i+1,c.inner_steps[i][0],c.inner_steps[i][1],c.inner_steps[i][2]);
                     through.Rows[row].Tag=Tuple.Create(c,false,i);
                 }
                 bool high=c.name=="high_through_cover"&&parameters.gears!=null;
-                int seal=seals.Rows.Add(c.name,c.seal_bore_diameter,c.seal_shaft_segment_index.HasValue?"低速轴第 "+(c.seal_shaft_segment_index.Value+1)+" 段":high?"高速轴第 1 段":"手工输入");
+                int seal=seals.Rows.Add(ModelPresentation.Name(c.name),c.seal_bore_diameter,c.seal_shaft_segment_index.HasValue?PluginLanguage.Text("低速轴第 ","Low-speed segment ")+(c.seal_shaft_segment_index.Value+1)+PluginLanguage.Text(" 段"," "):high?PluginLanguage.Text("高速轴第 1 段","High-speed segment 1"):PluginLanguage.Text("手工输入","Manual input"));
                 seals.Rows[seal].Cells[1].ReadOnly=c.seal_shaft_segment_index.HasValue||high;
             }
-            Columns(sections,"零件","顶点","轴向位置","半径");sections.Columns[0].ReadOnly=true;sections.Columns[1].ReadOnly=true;
+            Columns(sections,PluginLanguage.Text("零件","Part"),PluginLanguage.Text("顶点","Vertex"),PluginLanguage.Text("轴向位置","Axial position"),PluginLanguage.Text("半径","Radius"));sections.Columns[0].ReadOnly=true;sections.Columns[1].ReadOnly=true;
             foreach(var part in parameters.rotary_parts??new RotaryPart[0])for(int i=0;i<part.section.Length;i++) {
-                int row=sections.Rows.Add(part.name,i+1,part.section[i][0],part.section[i][1]);sections.Rows[row].Tag=Tuple.Create(part,i);
+                int row=sections.Rows.Add(ModelPresentation.Name(part.name),i+1,part.section[i][0],part.section[i][1]);sections.Rows[row].Tag=Tuple.Create(part,i);
             }
-            Columns(datums,"装配参考量","数值");datums.Columns[0].ReadOnly=true;
+            Columns(datums,PluginLanguage.Text("装配参考量","Assembly reference"),PluginLanguage.Text("数值","Value"));datums.Columns[0].ReadOnly=true;
             if(parameters.assembly_layout!=null) {
                 var d=parameters.assembly_layout;
-                string[] names={"低速轴中心 X","高速轴中心 X","轴线高度 Z","箱体凸台总宽","啮合中心 Y","低速轴参考轴承宽度","高速轴参考轴承宽度"};
+                string[] names={PluginLanguage.Text("低速轴中心 X","Low-speed shaft center X"),PluginLanguage.Text("高速轴中心 X","High-speed shaft center X"),PluginLanguage.Text("轴线高度 Z","Shaft center height Z"),PluginLanguage.Text("箱体凸台总宽","Overall housing boss width"),PluginLanguage.Text("啮合中心 Y","Gear mesh center Y"),PluginLanguage.Text("低速轴参考轴承宽度","Low-speed reference bearing width"),PluginLanguage.Text("高速轴参考轴承宽度","High-speed reference bearing width")};
                 double[] values={d.low_center_x,d.high_center_x,d.axis_height,d.boss_depth,d.mesh_center_y,d.low_bearing_width,d.high_bearing_width};
                 for(int i=0;i<names.Length;i++) {
                     int row=datums.Rows.Add(names[i],values[i]);
                     if(parameters.housing!=null||((parameters.bearings??new BearingSpec[0]).Length>0&&i>=5))datums.Rows[row].Cells[1].ReadOnly=true;
                 }
             }
-            var note=new Label{Dock=DockStyle.Top,Height=85,Padding=new Padding(10),Text="修改轴段后，键槽、平键、齿轮孔及油封孔径一起更新；生成前核对轴承安装位置。\n齿轮副、两根轴和轴承可在各页查看。带箱体的参数文件锁定中心距、齿数及轴承规格，变更这些尺寸请先从源设计重新导出完整参数。\n生成所有已配置零件和一个一级总装；已有参数文件与模型保留。"};
+            var note=new Label{Dock=DockStyle.Top,Height=85,Padding=new Padding(10),Text=PluginLanguage.Text("修改轴段后，键槽、平键、齿轮孔及油封孔径一起更新；生成前核对轴承安装位置。\n齿轮副、两根轴和轴承可在各页查看。带箱体的参数文件锁定中心距、齿数及轴承规格，变更这些尺寸请先从源设计重新导出完整参数。\n生成所有已配置零件和一个一级总装；已有参数文件与模型保留。","Editing shaft segments also updates linked keyways, keys, gear bores, and seal bores. Check bearing positions before generating.\nFor parameters with a housing, center distance, tooth counts, and bearings are locked. Re-export the complete design to change them.\nGeneration creates the configured parts and a one-stage assembly in a new folder.")};
             var actions=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,FlowDirection=FlowDirection.RightToLeft,Padding=new Padding(8)};
-            var cancel=ActionButton("取消",100);cancel.DialogResult=DialogResult.Cancel;
-            var generate=ActionButton("生成模型",125);
-            var save=ActionButton("另存参数",125);
+            var cancel=ActionButton(PluginLanguage.Text("取消","Cancel"),100);cancel.DialogResult=DialogResult.Cancel;
+            var generate=ActionButton(PluginLanguage.Text("生成模型","Generate model"),125);
+            var save=ActionButton(PluginLanguage.Text("另存参数","Save parameters as"),125);
             generate.Click+=(s,e)=>{
                 try {
                     Commit();
                     if(chooseOutputDirectory) {
-                        ModelOutputRoot=Generator.ChooseOutputDirectory(this,"选择模型保存目录。零件和总装会保存在新的子文件夹中。",Path.Combine(Generator.ProjectRoot(),"output"));
+                        ModelOutputRoot=Generator.ChooseOutputDirectory(this,PluginLanguage.Text("选择模型保存目录。零件和总装会保存在新的子文件夹中。","Choose where to save the model. Parts and assembly will be saved in a new subfolder."),Path.Combine(Generator.ProjectRoot(),"output"));
                         if(ModelOutputRoot==null)return;
                     }
                     SnapshotPath=Snapshot();
                     DialogResult=DialogResult.OK;
                     Close();
-                }catch(Exception ex){MessageBox.Show(this,ex.Message,"参数检查");}
+                }catch(Exception ex){MessageBox.Show(this,PluginLanguage.ErrorText(ex.Message),PluginLanguage.Text("参数检查","Parameter check"));}
             };
-            save.Click+=(s,e)=>{try {Commit(); using(var dialog=new SaveFileDialog{Filter="参数文件 (*.json)|*.json",FileName="reducer_parameters.json"}) if(dialog.ShowDialog(this)==DialogResult.OK) File.WriteAllText(dialog.FileName,new JavaScriptSerializer().Serialize(parameters));}catch(Exception ex){MessageBox.Show(this,ex.Message,"参数检查");}};
+            save.Click+=(s,e)=>{try {Commit(); using(var dialog=new SaveFileDialog{Filter=PluginLanguage.Text("参数文件 (*.json)|*.json","Parameter files (*.json)|*.json"),FileName="reducer_parameters.json"}) if(dialog.ShowDialog(this)==DialogResult.OK) File.WriteAllText(dialog.FileName,new JavaScriptSerializer().Serialize(parameters));}catch(Exception ex){MessageBox.Show(this,PluginLanguage.ErrorText(ex.Message),PluginLanguage.Text("参数检查","Parameter check"));}};
             actions.Controls.Add(cancel); actions.Controls.Add(generate); actions.Controls.Add(save);
             Controls.Add(tabs); Controls.Add(note); Controls.Add(addMates); Controls.Add(actions); CancelButton=cancel;
             AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
@@ -158,8 +158,8 @@ namespace ReducerSW {
             for(int i=0;i<parameters.shaft_segments.Length;i++) {parameters.shaft_segments[i].diameter=Number(shaft,i,1);parameters.shaft_segments[i].length=Number(shaft,i,2);}
             for(int i=0;i<parameters.keyways.Length;i++) {
                 double raw=Number(keys,i,0); int index=(int)raw-1;
-                if(raw!=Math.Truncate(raw) || index<0 || index>=parameters.shaft_segments.Length) throw new ArgumentException("键槽所在轴段必须是有效的整数编号。");
-                double within=Number(keys,i,1); if(within<0) throw new ArgumentException("键槽段内起点不能为负。");
+                if(raw!=Math.Truncate(raw) || index<0 || index>=parameters.shaft_segments.Length) throw new ArgumentException(PluginLanguage.Text("键槽所在轴段必须是有效的整数编号。","The keyway shaft segment must be a valid integer index."));
+                double within=Number(keys,i,1); if(within<0) throw new ArgumentException(PluginLanguage.Text("键槽段内起点不能为负。","The keyway start within the segment must be nonnegative."));
                 var k=parameters.keyways[i]; k.segment_index=index;
                 k.start=parameters.shaft_segments.Take(index).Sum(s=>s.length)+within; k.diameter=parameters.shaft_segments[index].diameter;
                 k.length=Number(keys,i,2); k.width=Number(keys,i,3); k.depth=Number(keys,i,4);
@@ -168,7 +168,7 @@ namespace ReducerSW {
                 var g=parameters.gears;
                 g.module=Number(gearData,0,1);g.pressure_angle=Number(gearData,1,1);
                 double pinion=Number(gearData,2,1),driven=Number(gearData,3,1);
-                if(pinion!=Math.Truncate(pinion)||driven!=Math.Truncate(driven))throw new ArgumentException("齿数必须是整数。");
+                if(pinion!=Math.Truncate(pinion)||driven!=Math.Truncate(driven))throw new ArgumentException(PluginLanguage.Text("齿数必须是整数。","Tooth counts must be integers."));
                 g.pinion_teeth=(int)pinion;g.driven_teeth=(int)driven;g.driven_width=Number(gearData,4,1);g.driven_mesh_phase_deg=Number(gearData,8,1);
                 for(int i=0;i<g.high_sections.Length;i++) {
                     var s=g.high_sections[i];s.diameter=s.kind=="gear"?g.module*(g.pinion_teeth-2.5):Number(highShaft,i,2);s.length=Number(highShaft,i,3);
@@ -208,7 +208,7 @@ namespace ReducerSW {
                 if(a.kind!="key")continue;
                 bool high=a.shaft_link=="high";
                 Keyway k=high?parameters.gears==null?null:parameters.gears.high_keyway:parameters.keyways.FirstOrDefault(key=>key.segment_index==a.segment_index);
-                if(k==null)throw new ArgumentException("平键缺少对应轴槽："+a.name);
+                if(k==null)throw new ArgumentException(PluginLanguage.Text("平键缺少对应轴槽：","No matching shaft keyway for:")+a.name);
                 double before=high?parameters.gears.high_sections.Take(a.segment_index).Sum(s=>s.length):parameters.shaft_segments.Take(a.segment_index).Sum(s=>s.length);
                 a.length=k.length;a.width=k.width;a.start_x=k.start;a.start_offset=k.start-before;a.shaft_diameter=k.diameter;a.shaft_slot_depth=k.depth;a.start_z=k.diameter/2-k.depth;
                 a.reference_volume_mm3=((a.length-a.width)*a.width+Math.PI*a.width*a.width/4)*a.height;

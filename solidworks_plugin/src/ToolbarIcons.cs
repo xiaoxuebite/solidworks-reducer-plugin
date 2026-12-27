@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 
 namespace ReducerSW {
     internal static class ToolbarIcons {
-        internal enum Command { OneStageDesign, OneStageModel, TwoStageDesign, TwoStageModel, Import, Assembly }
+        internal enum Command { OneStageDesign, OneStageModel, TwoStageDesign, TwoStageModel, Import, Assembly, Settings, Drawings }
 
         static readonly Color Ink=Color.FromArgb(30,57,80);
         static readonly Color Blue=Color.FromArgb(45,120,188);
@@ -100,6 +100,10 @@ namespace ReducerSW {
 
         static void DrawCommand(Graphics g,Command command) {
             using(var outline=new Pen(Ink,2.3f) {LineJoin=LineJoin.Round,StartCap=LineCap.Round,EndCap=LineCap.Round}) {
+                if(command==Command.Settings) {
+                    DrawGear(g,16,16,12,Blue);
+                    return;
+                }
                 if(command==Command.Import) {
                     using(var fill=new SolidBrush(Color.FromArgb(223,236,250)))
                         g.FillPolygon(fill,new[]{P(4,19),P(10,19),P(11,22),P(21,22),P(22,19),P(28,19),P(28,28),P(4,28)});
@@ -110,7 +114,7 @@ namespace ReducerSW {
                     }
                     return;
                 }
-                if(command==Command.OneStageDesign||command==Command.TwoStageDesign) {
+                if(command==Command.OneStageDesign||command==Command.TwoStageDesign||command==Command.Drawings) {
                     // A dimensioned drawing sheet.
                     var sheet=new[]{P(5,3),P(18,3),P(24,9),P(24,27),P(5,27)};
                     g.FillPolygon(Brushes.White,sheet);
@@ -135,7 +139,7 @@ namespace ReducerSW {
                     g.DrawLine(outline,14,15,14,28);
                 }
             }
-            if(command==Command.Assembly)return;
+            if(command==Command.Assembly||command==Command.Drawings)return;
             bool two=command==Command.TwoStageDesign||command==Command.TwoStageModel;
             using(var badge=new SolidBrush(two?Teal:Blue)) {
                 g.FillEllipse(Brushes.White,17,17,14,14);

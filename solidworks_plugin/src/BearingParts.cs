@@ -130,7 +130,7 @@ namespace ReducerSW {
                 string library=ToolboxPart("GB","bearing","rolling bearings","deep groove ball bearings gb.sldprt");
                 if(!File.Exists(library))throw new Exception("Toolbox 轴承库不存在："+library
                     +"（可用 REDUCER_TOOLBOX_ROOT 指定 C:\\SOLIDWORKS Data\\browser）");
-                string path=Path.Combine(output,spec.name+".SLDPRT");
+                string path=ModelPresentation.OutputPath(output,spec.name+".SLDPRT");
                 int error=0,warning=0;
                 var doc=app.OpenDoc6(library,1,1,"",ref error,ref warning);
                 if(doc==null)throw new Exception("打开 Toolbox 轴承库失败："+library+" error="+error);
@@ -246,7 +246,7 @@ namespace ReducerSW {
             foreach(var spec in specs??new BearingSpec[0]) {
                 var doc=MakeBearingModel(app,spec);bool closed=false;
                 try {
-                string path=Path.Combine(output,spec.name+".SLDPRT");
+                string path=ModelPresentation.OutputPath(output,spec.name+".SLDPRT");
                 metrics.Add(Metrics(doc,path,true));paths.Add(path);
                 SaveAndClose(app,doc,path);closed=true;
                 } finally {if(!closed)app.CloseDoc(doc.GetTitle());}

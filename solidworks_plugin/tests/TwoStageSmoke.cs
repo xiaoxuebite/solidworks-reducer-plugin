@@ -55,6 +55,26 @@ class TwoStageSmoke {
         Require(hardwarePlan.Count==103&&hardwarePlan.Count(i=>i.name.Contains("_screw_"))==32,
             "Two-stage reference hardware counts changed.");
         Require(hardwarePlan.Count(i=>i.file=="two_flat_washer_8.SLDPRT")==20,"M8 washer count differs from reference.");
+        foreach(var variant in new[]{new{thickness=6.0,length=30},new{thickness=12.0,length=35},
+                                     new{thickness=18.0,length=40},new{thickness=24.0,length=45},
+                                     new{thickness=35.0,length=55}}) {
+            var changedCover=Copy(p).two_stage;
+            changedCover.end_cover_thickness=variant.thickness;
+            string screw="two_socket_screw_m6x"+variant.length;
+            var accessoryFiles=hardware.Where(f=>f!="two_socket_screw_m6x30").Concat(new[]{screw});
+            var planWithCover=Generator.PlanTwoStageAssembly(changedCover,files.Concat(accessoryFiles).Select(f=>f+".SLDPRT"));
+            var screws=planWithCover.Where(i=>i.file==screw+".SLDPRT").ToArray();
+            Require(screws.Length==28,"Cover thickness did not propagate to all 28 M6 screws.");
+            foreach(var instance in screws) {
+                bool front=instance.name.Contains("_front_");
+                double face=front?changedCover.housing.y_min:changedCover.housing.y_max;
+                Require(Math.Abs(instance.y-face-(front?-variant.thickness:variant.thickness))<1e-7,
+                    "End-cover screw head did not follow the outer face.");
+                double engagement=variant.length-variant.thickness;
+                Require(engagement>=12&&engagement<=24,"End-cover screw does not fit the tapped depth.");
+            }
+        }
+        Reject(p,s=>s.end_cover_thickness=75,"end-cover screw reach");
         var changed=Copy(legacy);changed.two_stage.high_pair.module=1.4;
         var input=changed.two_stage.shafts.Single(s=>s.name=="input");
         var middle=changed.two_stage.shafts.Single(s=>s.name=="intermediate");

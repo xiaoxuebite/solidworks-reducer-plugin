@@ -157,7 +157,7 @@ namespace ReducerSW {
             AuxExtrude(doc,length,start,feature);
         }
         static string HSave(SldWorks app,ModelDoc2 doc,string output,string name,List<object> metrics) {
-            return SaveWithMetrics(app,doc,Path.Combine(output,name+".SLDPRT"),metrics);
+            return SaveWithMetrics(app,doc,ModelPresentation.OutputPath(output,name+".SLDPRT"),metrics);
         }
         static string HMakeBolt(SldWorks app,string output,List<object> metrics,string name,
             double shankRadius,double shankLength,double headFlats,double headHeight) {

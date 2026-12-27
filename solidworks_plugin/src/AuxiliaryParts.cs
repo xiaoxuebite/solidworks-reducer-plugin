@@ -141,7 +141,7 @@ namespace ReducerSW {
                     8.5,9,"M10×1.5","External_M10x1p5");
                 if(s.kind=="oil_cover")AddCosmeticThread(doc,new[]{18.0,0.0,0.0},new[]{1.0,0,0},10,
                     18.5,10,"M20×1.5","External_M20x1p5");
-                string path=Path.Combine(output,s.name+".SLDPRT");files.Add(SaveWithMetrics(app,doc,path,metrics));
+                string path=ModelPresentation.OutputPath(output,s.name+".SLDPRT");files.Add(SaveWithMetrics(app,doc,path,metrics));
             }
             return files;
         }

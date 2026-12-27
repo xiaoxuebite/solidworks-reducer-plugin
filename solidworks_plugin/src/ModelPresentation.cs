@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -7,6 +8,37 @@ using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 
 namespace ReducerSW {
+    public static class PluginLanguage {
+        internal static bool English { get; private set; }
+        static PluginLanguage() { Reload(); }
+        internal static void Reload() { English=ReducerAddin.ReadPreference("ui-language.txt")=="en"; }
+        public static string Text(string chinese,string english) { return English?english:chinese; }
+        public static string ErrorText(string value) {
+            return English&&value!=null&&Regex.IsMatch(value,@"\p{IsCJKUnifiedIdeographs}")
+                ? "The operation failed. Check the parameters and the diagnostic log for details."
+                : value;
+        }
+    }
+
+    public static partial class Generator {
+        internal static void RegisterModelNames(Parameters p) {
+            IEnumerable<string> names;
+            if(p.schema_version==5) {
+                var spec=p.two_stage;
+                names=TwoStageDrawingParts(spec).Concat(spec.bearings.Select(b=>b.name))
+                    .Concat(spec.hardware_version==2?TPlanHardware(spec).Select(i=>Path.GetFileNameWithoutExtension(i.file)):new string[0]);
+            } else {
+                names=OneStageDrawingParts.Concat(HardwarePartNames)
+                    .Concat((p.accessories??new Ring[0]).Select(r=>r.name))
+                    .Concat((p.rotary_parts??new RotaryPart[0]).Select(r=>r.name))
+                    .Concat((p.auxiliary??new AuxiliarySpec[0]).Select(a=>a.name))
+                    .Concat((p.bearings??new BearingSpec[0]).Select(b=>b.name))
+                    .Concat((p.through_covers??new ThroughCover[0]).SelectMany(c=>new[]{c.name,c.name.Replace("_through_cover","_oil_seal")}));
+            }
+            foreach(string name in names.Distinct(StringComparer.OrdinalIgnoreCase))ModelPresentation.ChineseFile(name+".SLDPRT");
+        }
+    }
+
     // English filenames and recipe keys remain stable; native features are
     // named in Chinese immediately after creation so the live tree is readable.
     public static class ModelPresentation {
@@ -46,6 +78,30 @@ namespace ReducerSW {
             ,{"pad","加强座"},{"fastener","紧固件"},{"dowel","定位销"},{"arc","圆弧"}
             ,{"upper","上"},{"lower","下"},{"seat","座"},{"center","中央"}
         };
+        public static string Name(string raw) { return PluginLanguage.English?raw:ChineseName(raw); }
+        static readonly ConcurrentDictionary<string,string> ModelIds=new ConcurrentDictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        public static string ModelId(string path) {
+            if(String.IsNullOrEmpty(path))return path;
+            string file=Path.GetFileNameWithoutExtension(path),id;
+            return ModelIds.TryGetValue(file,out id)?id:file;
+        }
+        internal static string ChineseFile(string file) {
+            string id=Path.GetFileNameWithoutExtension(file);
+            string title=ChineseName(id);
+            ModelIds.TryAdd(title,id);
+            return title+Path.GetExtension(file);
+        }
+        public static string OutputFile(string file) {
+            string chinese=ChineseFile(file);
+            return PluginLanguage.English?file:chinese;
+        }
+        public static string OutputPath(string folder,string file) { return Path.Combine(folder,OutputFile(file)); }
+        public static string FindModel(string folder,string file) {
+            string preferred=OutputPath(folder,file);
+            if(File.Exists(preferred))return preferred;
+            string alternate=Path.Combine(folder,PluginLanguage.English?ChineseFile(file):file);
+            return File.Exists(alternate)?alternate:null;
+        }
         public static string ChineseName(string raw) {
             if(String.IsNullOrEmpty(raw))return raw;
             string stem=Path.GetFileNameWithoutExtension(raw);
@@ -55,8 +111,15 @@ namespace ReducerSW {
             if(stem=="cover")return "箱盖"+suffix;
             if(stem=="housing")return "下箱体"+suffix;
             if(stem=="reducer_assembly")return "减速器总装"+suffix;
+            const string remate="reducer_assembly_remate_",interference="reducer_assembly_interference_";
+            if(stem.StartsWith(remate,StringComparison.Ordinal))return "减速器重装_"+stem.Substring(remate.Length)+suffix;
+            if(stem.StartsWith(interference,StringComparison.Ordinal))return "减速器干涉复核_"+stem.Substring(interference.Length)+suffix;
             if(stem=="driven_gear")return "从动大齿轮"+suffix;
             if(stem=="drive_gear_shaft")return "主动齿轮轴"+suffix;
+            if(stem=="oil_level_cover")return "油位盖"+suffix;
+            if(stem=="oil_level_indicator")return "油位指示片"+suffix;
+            if(stem=="oil_retaining_ring")return "挡油环"+suffix;
+            if(stem=="gb_o_ring_19x1p8")return "国标O形密封圈19×1.8"+suffix;
             // A gear blank is a cylindrical tooth stock; "闷" applies only to blank covers.
             var gearBlank=Regex.Match(stem,@"^(.*(?:gear|wheel|pinion))_Involute(?:Extrude)?_Blank$",RegexOptions.IgnoreCase);
             if(gearBlank.Success)return ChineseName(gearBlank.Groups[1].Value)+"齿坯"+suffix;
@@ -70,7 +133,7 @@ namespace ReducerSW {
         }
         public static Feature NameCreated(Feature feature,string recipeName) {
             if(feature==null)throw new ArgumentNullException("feature");
-            feature.Name=ChineseName(recipeName);
+            feature.Name=Name(recipeName);
             return feature;
         }
         static string FeatureName(string original,string type) {
@@ -112,7 +175,7 @@ namespace ReducerSW {
         }
         public static void Apply(ModelDoc2 doc,string path) {
             if(doc.GetType()!=1)return;
-            string file=Path.GetFileNameWithoutExtension(path),name=ChineseName(file);
+            string file=ModelId(path),name=Name(file);
             var rgb=file=="housing"?new[]{.25,.42,.70}:file=="cover"?new[]{.40,.64,.83}:
                 file=="high_wheel"?new[]{.89,.65,.20}:file=="low_wheel"?new[]{.93,.47,.16}:
                 file=="low_pinion"?new[]{.95,.76,.30}:file=="drive_gear_shaft"?new[]{.79,.51,.29}:
@@ -126,8 +189,8 @@ namespace ReducerSW {
                 file.Contains("bolt")||file.Contains("screw")||file.Contains("nut")||file.Contains("washer")?new[]{.62,.67,.74}:
                 new[]{.67,.72,.58};
             doc.MaterialPropertyValues=new[]{rgb[0],rgb[1],rgb[2],.30,.75,.35,.45,0.0,0.0};
-            doc.Extension.CustomPropertyManager[""].Add3("中文名称",30,name,2);
-            RenameTree((Feature)doc.FirstFeature());
+            doc.Extension.CustomPropertyManager[""].Add3(PluginLanguage.Text("零件名称","Part name"),30,name,2);
+            if(!PluginLanguage.English)RenameTree((Feature)doc.FirstFeature());
         }
         public static void NameAssemblyComponents(SldWorks app,ModelDoc2 assemblyDoc,IEnumerable<AssemblyInstance> plan,
             IDictionary<string,Component2> components,IEnumerable<TwoStageMateRecord> mates) {
@@ -141,7 +204,7 @@ namespace ReducerSW {
             try {
                 foreach(var item in plan) {
                     var component=components[item.name];string original=item.name;
-                    string requested=ChineseName(Path.GetFileNameWithoutExtension(item.file));
+                    string requested=Name(Path.GetFileNameWithoutExtension(item.file));
                     assemblyDoc.ClearSelection2(true);
                     if(!component.Select4(false,null,false))throw new InvalidOperationException("无法选择总装组件："+original);
                     component.Name2=requested;

@@ -1,4 +1,4 @@
-// Involute/root-relief section adapted from the project's cq_gears/SpurGear:
+﻿// Involute/root-relief section adapted from the project's cq_gears/SpurGear:
 // Copyright 2021 meadiode@github, licensed under the Apache License, Version 2.0.
 // https://www.apache.org/licenses/LICENSE-2.0
 // Native SW feature construction is implemented here independently.
@@ -218,7 +218,7 @@ namespace ReducerSW {
         // 复用轴承滚动体阵列已经验证过的轴创建逻辑（选两个默认基准面 -> InsertAxis2）。
         static Feature GearAxis(ModelDoc2 doc) {
             var axis=BearingAxis(doc);
-            axis.Name="齿轮旋转轴线";
+            axis.Name=PluginLanguage.Text("齿轮旋转轴线","Gear rotation axis");
             return axis;
         }
         // 齿坯：先按齿顶圆拉出整圈圆柱（整体小齿轮沿齿轮段叠加到轴身上），再切齿槽。
@@ -365,20 +365,21 @@ namespace ReducerSW {
         }
         public static List<string> MakeGearTrain(SldWorks app,GearTrainSpec spec,string output,List<object> metrics) {
             var files=new List<string>();if(spec==null)return files;ValidateGearTrain(spec);
-            var drive=NewDocument(app,1,"drive_gear_shaft");var profile=new List<double[]>{new[]{0.0,0.0},new[]{0.0,spec.high_sections[0].diameter/2}};
+            var profile=new List<double[]>{new[]{0.0,0.0},new[]{0.0,spec.high_sections[0].diameter/2}};
             double x=0,gearStart=0,gearWidth=0;
             foreach(var s in spec.high_sections){if(s.kind=="gear"){gearStart=x;gearWidth=s.length;}profile.Add(new[]{x,s.diameter/2});x+=s.length;profile.Add(new[]{x,s.diameter/2});}
-            profile.Add(new[]{x,0.0});Revolve(drive,profile.ToArray(),"HighShaft_CoreRevolve");
+            profile.Add(new[]{x,0.0});
+            var drive=OpenOrBuildRevolvedBlank(app,"drive_gear_shaft",output,profile.ToArray(),"HighShaft_CoreRevolve");
             AddGearBody(app,drive,spec,spec.pinion_teeth,gearWidth,gearStart,0,true,"Pinion_InvoluteExtrude");
             var input=spec.high_keyway;
             KeySlot(drive,new Keyway{segment_index=0,start=input.start,length=input.length,width=input.width,diameter=spec.high_sections[0].diameter,depth=input.depth},1);
             ChamferHighShaftEnds(drive,x,1);
-            files.Add(SaveWithMetrics(app,drive,Path.Combine(output,"drive_gear_shaft.SLDPRT"),metrics));
+            files.Add(SaveWithMetrics(app,drive,ModelPresentation.OutputPath(output,"drive_gear_shaft.SLDPRT"),metrics));
             var wheel=NewDocument(app,1,"driven_gear");
             var wheelGear=new GearTrainSpec{module=spec.module,pressure_angle=spec.pressure_angle,helix_angle=-spec.helix_angle};
             AddGearBody(app,wheel,wheelGear,spec.driven_teeth,spec.driven_width,0,spec.driven_mesh_phase_deg,false,"DrivenGear_InvoluteExtrude");
             CutDrivenGearBore(app,wheel,spec);CutDrivenGearKeyway(app,wheel,spec);
-            files.Add(SaveWithMetrics(app,wheel,Path.Combine(output,"driven_gear.SLDPRT"),metrics));
+            files.Add(SaveWithMetrics(app,wheel,ModelPresentation.OutputPath(output,"driven_gear.SLDPRT"),metrics));
             File.WriteAllText(Path.Combine(output,"gear_geometry.json"),new JavaScriptSerializer().Serialize(new {
                 module=spec.module,pressure_angle=spec.pressure_angle,helix_angle=spec.helix_angle,pinion_teeth=spec.pinion_teeth,driven_teeth=spec.driven_teeth,
                 pinion_width=gearWidth,driven_width=spec.driven_width,driven_mesh_phase_deg=spec.driven_mesh_phase_deg,

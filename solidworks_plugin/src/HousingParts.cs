@@ -269,7 +269,7 @@ namespace ReducerSW {
             plane=null;var feature=(Feature)doc.FirstFeature();
             while(feature!=null){if(feature.GetTypeName2()=="RefPlane")plane=feature;feature=(Feature)feature.GetNextFeature();}
             if(plane==null)throw new Exception("Cannot find the new housing sketch plane.");
-            plane.Name="建模基准面"+(cache.Count+1);cache.Add(key,plane);return plane;
+            plane.Name=PluginLanguage.Text("建模基准面","Model plane ")+(cache.Count+1);cache.Add(key,plane);return plane;
         }
         static Feature HExtrudeBoss(ModelDoc2 doc,Feature sketch,bool dir,double depth,bool merge) {
             doc.ClearSelection2(true);sketch.Select2(false,0);
@@ -343,7 +343,7 @@ namespace ReducerSW {
                 ((Dimension)dimension.GetDimension2(0)).Name="Diameter_"+(++diameterIndex);
             }
             var sketchFeature=(Feature)sketch;sm.InsertSketch(true);
-            sketchFeature.Name=ModelPresentation.ChineseName(spec.name)+"草图";
+            sketchFeature.Name=ModelPresentation.Name(spec.name)+PluginLanguage.Text("草图"," sketch");
             doc.ClearSelection2(true);sketchFeature.Select2(false,0);Feature result;
             if(spec.kind=="revolve_cut") {
                 var select=((SelectionMgr)doc.SelectionManager).CreateSelectData();select.Mark=16;
@@ -409,7 +409,11 @@ namespace ReducerSW {
                         // 有些切除是原 CadQuery 流程里的"再切一刀"：先加凸台/加强板，再把轴承孔
                         // 重新切一遍，清掉加强板可能侵入孔内的材料。当加强板没有侵入时，这一刀
                         // 切不到任何材料，SW 直接返回 null。这属于合法的空操作（与已有孔完全重合），
-                        // 跳过即可，不应当中断整个箱体流程。日志里会留痕，便于事后核对。
+                        // 删除本次未被切除特征吸收的草图，避免在箱体特征树中留下空操作的轮廓。
+                        doc.ClearSelection2(true);
+                        if(!sketchFeature.Select2(false,0)||!doc.Extension.DeleteSelection2(0))
+                            throw new Exception("Cannot delete unused housing sketch: "+spec.name);
+                        doc.ClearSelection2(true);
                         Console.WriteLine("  cut skipped (nothing to remove): "+spec.name+" (coincides with an existing cut)");
                         HCheckBounds(doc,spec,expected);
                         return;
@@ -417,7 +421,7 @@ namespace ReducerSW {
                 }
             }
             if(result==null)throw new Exception("Native housing feature failed: "+spec.name);
-            result.Name=ModelPresentation.ChineseName(spec.name);
+            result.Name=ModelPresentation.Name(spec.name);
             bool warning;int error=result.GetErrorCode2(out warning);
             if(error!=0&&!warning)throw new Exception("Housing feature rebuild error: "+spec.name+" code="+error);
             HCheckBounds(doc,spec,expected);
@@ -429,7 +433,7 @@ namespace ReducerSW {
             int activationError=0;
             if(app.ActivateDoc3(doc.GetTitle(),false,0,ref activationError)==null||activationError!=0)
                 throw new Exception("Cannot activate housing document: "+doc.GetTitle());
-            string progress="正在生成："+ModelPresentation.ChineseName(name);
+            string progress=PluginLanguage.Text("正在生成：","Generating: ")+ModelPresentation.Name(name);
             int index=0;
             foreach(var feature in features) {
                 GenerationControl.Checkpoint(progress);
@@ -439,10 +443,10 @@ namespace ReducerSW {
             doc.ClearSelection2(true);doc.BlankRefGeom();doc.ClearSelection2(true);
             bool rebuilt=doc.ForceRebuild3(false);
             var issues=NativeAudit.InspectFeatures(doc).features.Where(f=>f.error!=0||f.warning).ToArray();
-            if(issues.Length>0)throw new Exception(ModelPresentation.ChineseName(name)+"重建检查失败："+
+            if(issues.Length>0)throw new Exception(ModelPresentation.Name(name)+"重建检查失败："+
                 String.Join("、",issues.Select(f=>f.name+"（代码 "+f.error+"）")));
-            if(!rebuilt)throw new Exception(ModelPresentation.ChineseName(name)+"无法强制重建。");
-            string path=Path.Combine(output,name+".SLDPRT");Save(doc,path);
+            if(!rebuilt)throw new Exception(ModelPresentation.Name(name)+"无法强制重建。");
+            string path=ModelPresentation.OutputPath(output,name+".SLDPRT");Save(doc,path);
             var bodies=(object[])((PartDoc)doc).GetBodies2(0,false);
             if(bodies==null||bodies.Length!=1)throw new Exception("Housing must remain a single merged solid: "+name);
             var body=(Body2)bodies[0];

@@ -23,8 +23,8 @@ namespace ReducerSW {
         volatile bool stopRequested;
         volatile bool disposing;
         GenerationControl(bool assemblyOnly) {
-            operation=assemblyOnly?"装配":"建模";
-            currentStep="正在准备"+operation+"…";
+            operation=assemblyOnly?PluginLanguage.Text("装配","Assembly"):PluginLanguage.Text("建模","Modeling");
+            currentStep=PluginLanguage.Text("正在准备","Preparing ")+operation+"…";
             var area=Screen.FromPoint(Cursor.Position).WorkingArea;
             var ready=new TaskCompletionSource<bool>();
             windowThread=new Thread(()=>{
@@ -36,7 +36,7 @@ namespace ReducerSW {
                     ready.TrySetException(error);
                 } finally {
                     if(form!=null)form.Dispose();
-                    ready.TrySetException(new InvalidOperationException("进度窗口提前退出。"));
+                    ready.TrySetException(new InvalidOperationException(PluginLanguage.Text("进度窗口提前退出。","The progress window closed early.")));
                 }
             }) {IsBackground=true,Name="Reducer generation progress"};
             windowThread.SetApartmentState(ApartmentState.STA);
@@ -44,7 +44,7 @@ namespace ReducerSW {
             ready.Task.GetAwaiter().GetResult();
         }
         void BuildWindow(Rectangle area) {
-            form=new Form {Text="减速器"+operation+"进度",ClientSize=new Size(410,120),
+            form=new Form {Text=PluginLanguage.Text("减速器","Reducer ")+operation+PluginLanguage.Text("进度"," progress"),ClientSize=new Size(410,120),
                 StartPosition=FormStartPosition.Manual,TopMost=true,ControlBox=true,
                 MinimizeBox=true,MaximizeBox=false,ShowInTaskbar=true,
                 FormBorderStyle=FormBorderStyle.FixedSingle,Font=new Font("Microsoft YaHei UI",10)};
@@ -62,10 +62,10 @@ namespace ReducerSW {
                 var cursor=Cursor.Position;
                 form.Location=new Point(dragWindow.X+cursor.X-dragCursor.X,dragWindow.Y+cursor.Y-dragCursor.Y);};
             status.MouseUp+=(s,e)=>{dragging=false;};
-            pause=new Button {Dock=DockStyle.Fill,Text="暂停"+operation};
-            pause.Click+=(s,e)=>{if(stopRequested)return;paused=!paused;pause.Text=(paused?"继续":"暂停")+operation;
-                status.Text=paused?currentStep+"\n等待当前操作结束后暂停…":currentStep;};
-            stop=new Button {Dock=DockStyle.Fill,Text="停止"+operation};
+            pause=new Button {Dock=DockStyle.Fill,Text=PluginLanguage.Text("暂停","Pause ")+operation};
+            pause.Click+=(s,e)=>{if(stopRequested)return;paused=!paused;pause.Text=(paused?PluginLanguage.Text("继续","Resume "):PluginLanguage.Text("暂停","Pause "))+operation;
+                status.Text=paused?currentStep+PluginLanguage.Text("\n等待当前操作结束后暂停…","\nPausing after the current operation…"):currentStep;};
+            stop=new Button {Dock=DockStyle.Fill,Text=PluginLanguage.Text("停止","Stop ")+operation};
             stop.Click+=(s,e)=>Stop();
             var actions=new TableLayoutPanel {Dock=DockStyle.Bottom,Height=46,Padding=new Padding(8,0,8,5),ColumnCount=2,RowCount=1};
             actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
@@ -82,7 +82,7 @@ namespace ReducerSW {
             form.ResumeLayout(false);
         }
         public static GenerationControl Start(bool assemblyOnly=false) {
-            if(current!=null)throw new InvalidOperationException("已有任务正在运行。");
+            if(current!=null)throw new InvalidOperationException(PluginLanguage.Text("已有任务正在运行。","A task is already running."));
             current=new GenerationControl(assemblyOnly);
             return current;
         }
@@ -93,7 +93,7 @@ namespace ReducerSW {
         void Stop() {
             stopRequested=true;
             pause.Enabled=stop.Enabled=false;
-            status.Text=currentStep+"\n正在停止"+operation+"，等待当前操作结束…";
+            status.Text=currentStep+PluginLanguage.Text("\n正在停止","\nStopping ")+operation+PluginLanguage.Text("，等待当前操作结束…"," after the current operation…");
         }
         public static bool RequestStop() {
             var control=current;
@@ -104,8 +104,8 @@ namespace ReducerSW {
         }
         public static void BeginAssembly() {
             if(current==null)return;
-            current.operation="装配";
-            Checkpoint("正在准备装配…");
+            current.operation=PluginLanguage.Text("装配","Assembly");
+            Checkpoint(PluginLanguage.Text("正在准备装配…","Preparing assembly…"));
         }
         public static void Checkpoint(string step) {
             var control=current;if(control==null)return;
@@ -114,17 +114,17 @@ namespace ReducerSW {
             control.Post(()=>{
                 if(control.stopRequested)return;
                 control.currentStep=step;
-                control.form.Text="减速器"+control.operation+"进度";
-                control.pause.Text=(control.paused?"继续":"暂停")+control.operation;
-                control.stop.Text="停止"+control.operation;
+                control.form.Text=PluginLanguage.Text("减速器","Reducer ")+control.operation+PluginLanguage.Text("进度"," progress");
+                control.pause.Text=(control.paused?PluginLanguage.Text("继续","Resume "):PluginLanguage.Text("暂停","Pause "))+control.operation;
+                control.stop.Text=PluginLanguage.Text("停止","Stop ")+control.operation;
                 control.status.Text=control.paused
-                    ? step+(pausedAtCheckpoint?"\n已暂停":"\n等待当前操作结束后暂停…")
+                    ? step+(pausedAtCheckpoint?PluginLanguage.Text("\n已暂停","\nPaused"):PluginLanguage.Text("\n等待当前操作结束后暂停…","\nPausing after the current operation…"))
                     : step;
             });
             while(control.paused&&!control.stopRequested) {
                 Application.DoEvents();Thread.Sleep(80);
             }
-            if(control.stopRequested)throw new OperationCanceledException(control.operation+"已停止。已保存的文件保留在本次输出目录。");
+            if(control.stopRequested)throw new OperationCanceledException(control.operation+PluginLanguage.Text("已停止。已保存的文件保留在本次输出目录。"," stopped. Saved files remain in the output folder."));
         }
         public void Dispose() {
             if(disposing)return;

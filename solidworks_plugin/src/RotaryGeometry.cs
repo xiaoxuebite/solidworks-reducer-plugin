@@ -145,17 +145,17 @@ namespace ReducerSW {
             ModelPresentation.NameCreated(feature,name);ModelPresentation.NameCreated(sketch,name+"_Profile");return feature;
         }
         static string MakeRotaryPart(SldWorks app,RotaryPart part,string output,List<object> metrics) {
-            var doc=NewDocument(app,1,part.name);RevolvePolygon(doc,part.section,"Section_Revolve");return SaveWithMetrics(app,doc,Path.Combine(output,part.name+".SLDPRT"),metrics);
+            var doc=NewDocument(app,1,part.name);RevolvePolygon(doc,part.section,"Section_Revolve");return SaveWithMetrics(app,doc,ModelPresentation.OutputPath(output,part.name+".SLDPRT"),metrics);
         }
         static string MakeThroughCover(SldWorks app,ThroughCover cover,string output,List<object> metrics) {
-            var doc=NewDocument(app,1,cover.name);double x=0;
+            double x=0;
             var outer=new List<double[]>{new[]{0.0,0.0},new[]{0.0,cover.outer_steps[0][0]/2}};
             foreach(var s in cover.outer_steps){outer.Add(new[]{x,s[0]/2});x+=s[1];outer.Add(new[]{x,s[0]/2});}outer.Add(new[]{x,0.0});
-            Revolve(doc,outer.ToArray(),"OuterSteps_Revolve");
+            var doc=OpenOrBuildRevolvedBlank(app,cover.name,output,outer.ToArray(),"OuterSteps_Revolve");
             var cavity=new List<double[]>{new[]{0.0,0.0}};x=0;
             foreach(var s in cover.inner_steps){var start=new[]{x,s[0]/2};if(cavity.Last()[0]!=start[0]||cavity.Last()[1]!=start[1])cavity.Add(start);x+=s[2];cavity.Add(new[]{x,s[1]/2});}cavity.Add(new[]{x,0.0});
             RevolvePolygon(doc,cavity.ToArray(),"InnerCavity_RevolveCut",true);
-            string path=Path.Combine(output,cover.name+".SLDPRT");return SaveWithMetrics(app,doc,path,metrics);
+            string path=ModelPresentation.OutputPath(output,cover.name+".SLDPRT");return SaveWithMetrics(app,doc,path,metrics);
         }
     }
 }

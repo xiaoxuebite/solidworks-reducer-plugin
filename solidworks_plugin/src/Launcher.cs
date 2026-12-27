@@ -29,7 +29,7 @@ class Launcher
                 var parameters=json.Deserialize<Parameters>(File.ReadAllText(candidate));
                 Generator.Validate(parameters);
                 if((parameters.schema_version==5)!=twoStage)
-                    throw new ArgumentException("项目关联的建模参数与减速器级数不一致。请从设计窗口重新保存建模方案。");
+                    throw new ArgumentException(PluginLanguage.Text("项目关联的建模参数与减速器级数不一致。请从设计窗口重新保存建模方案。","The project's modeling parameters use a different stage count. Save the modeling plan again in the design window."));
                 return Path.GetFullPath(candidate);
             }
         }
@@ -53,14 +53,14 @@ class Launcher
     static string UpdateInstruction(string expected) {
         string installed=MachineAddinPath();
         if(installed!=null&&!String.Equals(Path.GetFullPath(installed),Path.GetFullPath(expected),StringComparison.OrdinalIgnoreCase))
-            return "系统注册的插件仍是旧版："+installed+System.Environment.NewLine+
-                "请以管理员身份运行 install.ps1 更新系统注册，然后重启 SOLIDWORKS。";
-        return "请保存文档并重启 SOLIDWORKS，然后重新加载插件。";
+            return PluginLanguage.Text("系统注册的插件仍是旧版：","The system has an older add-in registered: ")+installed+System.Environment.NewLine+
+                PluginLanguage.Text("请以管理员身份运行 install.ps1 更新系统注册，然后重启 SOLIDWORKS。","Run install.ps1 as administrator, then restart SOLIDWORKS.");
+        return PluginLanguage.Text("请保存文档并重启 SOLIDWORKS，然后重新加载插件。","Save your documents, restart SOLIDWORKS, and load the add-in again.");
     }
     static void RemateWindow(SldWorks app) {
         string folder;
         using(var picker=new FolderBrowserDialog {
-            Description="选择已有一级或二级模型目录（含 parameters.json 和 SOLIDWORKS 零件）",
+            Description=PluginLanguage.Text("选择已有一级或二级模型目录（含 parameters.json 和 SOLIDWORKS 零件）","Choose a generated model folder containing parameters.json and SOLIDWORKS parts."),
             ShowNewFolderButton=false
         }) {
             if(picker.ShowDialog()!=DialogResult.OK)return;
@@ -68,10 +68,10 @@ class Launcher
         }
 
         string name="reducer_assembly_remate_"+DateTime.Now.ToString("yyyyMMdd_HHmmss_fff")+"_"+Guid.NewGuid().ToString("N").Substring(0,8);
-        string assemblyPath=Path.Combine(folder,name+".SLDASM");
+        string assemblyPath=ModelPresentation.OutputPath(folder,name+".SLDASM");
         string reportPath=Path.Combine(folder,name+"_interference_report.json");
         string summary=Generator.RemateWithReport(app,folder,assemblyPath,reportPath);
-        MessageBox.Show(summary,"仅装配",MessageBoxButtons.OK,
+        MessageBox.Show(summary,PluginLanguage.Text("仅装配","Assemble only"),MessageBoxButtons.OK,
             File.Exists(assemblyPath)?MessageBoxIcon.Information:MessageBoxIcon.Warning);
     }
     [STAThread]
@@ -82,7 +82,7 @@ class Launcher
             Application.SetCompatibleTextRenderingDefault(false);
             if(args.Length>0 && args[0]=="--register-user") {
                 using(var installed=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\SolidWorks\AddIns\{6B5C4699-06DB-4A1C-A17F-C267532598D5}"))
-                    if(installed==null)throw new Exception("请先用安装插件.cmd 完成一次管理员安装。");
+                    if(installed==null)throw new Exception(PluginLanguage.Text("请先用安装插件.cmd 完成一次管理员安装。","Run the add-in installer as administrator first."));
                 ReducerAddin.Register(typeof(ReducerAddin));
                 Console.WriteLine("Current-user plugin registration updated: "+typeof(ReducerAddin).Assembly.Location);
                 Console.WriteLine(UpdateInstruction(typeof(ReducerAddin).Assembly.Location));
@@ -93,26 +93,35 @@ class Launcher
                 SldWorks designApp=null;
                 try {designApp=(SldWorks)Marshal.GetActiveObject("SldWorks.Application");}
                 catch(COMException) {}
-                if(designApp!=null&&!designApp.RevisionNumber().StartsWith("32."))throw new Exception("完整设计的原生建模需要 SOLIDWORKS 2024，请切换到 2024 后重试。");
+                if(designApp!=null&&!designApp.RevisionNumber().StartsWith("32."))throw new Exception(PluginLanguage.Text("完整设计的原生建模需要 SOLIDWORKS 2024，请切换到 2024 后重试。","Native generation requires SOLIDWORKS 2024."));
                 RunDesign(designApp,args[0]=="--two-design");
                 return 0;
             }
             if(args.Length>1 && args[0]=="--validate") {
                 Dictionary<string,object> project;bool twoStage;
                 string path=ReadImport(args[1],out project,out twoStage);
-                if(project!=null)throw new ArgumentException("设计项目尚无可用的建模参数。请打开设计项目并保存建模方案。");
+                if(project!=null)throw new ArgumentException(PluginLanguage.Text("设计项目尚无可用的建模参数。请打开设计项目并保存建模方案。","Open the design project and save its modeling plan before generating."));
                 var p=new JavaScriptSerializer{MaxJsonLength=32*1024*1024,RecursionLimit=128}.Deserialize<Parameters>(File.ReadAllText(path));
                 Generator.Validate(p);Console.WriteLine("Parameter validation: PASS");return 0;
             }
             var app = (SldWorks)Marshal.GetActiveObject("SldWorks.Application");
             if (!app.RevisionNumber().StartsWith("32.")) throw new Exception("This build requires SOLIDWORKS 2024 (revision 32).");
             string root = Generator.ProjectRoot();
-            if(args.Length>0 && args[0]=="--remate-window") {
+            if(args.Length>0 && args[0]=="--drawing-window") {
+                using(var picker=new FolderBrowserDialog {Description=PluginLanguage.Text("选择一级或二级减速器生成目录","Choose a one- or two-stage reducer model folder."),ShowNewFolderButton=false})
+                    if(picker.ShowDialog()==DialogResult.OK)
+                        MessageBox.Show(Generator.ExportReducerDrawings(app,picker.SelectedPath),PluginLanguage.Text("工程图生成","Generate Drawings"));
+            } else if(args.Length>1 && (args[0]=="--export-drawings"||args[0]=="--export-one-stage-drawings")) {
+                Console.WriteLine(Generator.ExportReducerDrawings(app,args[1],args.Length>2?args[2]:null));
+            } else if(args.Length>0 && args[0]=="--remate-window") {
                 RemateWindow(app);
             } else if(args.Length>1 && args[0]=="--remate-two-stage") {
                 bool addMates=args.Length<3||args[2]!="--skip-mates";
                 var result=Generator.RemateTwoStage(app,args[1],addMates);
                 Console.WriteLine("Two-stage assembly: "+result.instances.Count+" components; "+result.mates.Count+" native mates.");
+            } else if(args.Length>1 && args[0]=="--audit-gear-pitch") {
+                Generator.RemateTwoStageWithGearPitchCheck(app,args[1]);
+                Console.WriteLine("Two-stage gear-pitch samples passed.");
             } else if(args.Length>1 && args[0]=="--audit-gear") {
                 GearSectionAudit.Run(app,args[1]);
             } else if(args.Length>1 && args[0]=="--audit-output") {
@@ -121,7 +130,7 @@ class Launcher
                 NativeAudit.RunInterferenceOnly(app,args[1]);
             } else if(args.Length>1 && args[0]=="--show-output") {
                 string folder=Path.GetFullPath(args[1]);
-                string path=Path.Combine(folder,"reducer_assembly.SLDASM");
+                string path=ModelPresentation.FindModel(folder,"reducer_assembly.SLDASM")??ModelPresentation.OutputPath(folder,"reducer_assembly.SLDASM");
                 var doc=(ModelDoc2)app.GetOpenDocumentByName(path);int error=0,warning=0;
                 if(doc==null)doc=(ModelDoc2)app.OpenDoc6(path,2,1,"",ref error,ref warning);
                 if(doc==null||error!=0)throw new Exception("Cannot open generated assembly: "+error);
@@ -149,7 +158,7 @@ class Launcher
                     string manifestPath=Path.Combine(output,"parts_manifest.json");
                     if(File.Exists(manifestPath)) {
                         var manifest=serializer.Deserialize<System.Collections.Generic.Dictionary<string,object>>(File.ReadAllText(manifestPath));
-                        manifest["instances"]=rebuilt.instances;manifest["component_count"]=rebuilt.instances.Count;manifest["top_level_mates"]=rebuilt.seal_mates;manifest["native_mates"]=rebuilt.native_mates;
+                        manifest["assembly"]=ModelPresentation.OutputFile("reducer_assembly.SLDASM");manifest["instances"]=rebuilt.instances;manifest["component_count"]=rebuilt.instances.Count;manifest["top_level_mates"]=rebuilt.seal_mates;manifest["native_mates"]=rebuilt.native_mates;
                         manifest["assembly_mates_added"]=true;manifest["layout_scope"]=Generator.OneStageLayoutScope(p,true);
                         File.WriteAllText(manifestPath,serializer.Serialize(manifest));
                     }
@@ -174,15 +183,15 @@ class Launcher
                     using(var editor=new TwoStageEditor(path,true))if(editor.ShowDialog()==System.Windows.Forms.DialogResult.OK) {
                         string output=Generator.Generate(app,editor.SnapshotPath,editor.ModelOutputRoot,editor.AddAssemblyMates);
                         Console.WriteLine(output);
-                        string mode=editor.AddAssemblyMates?"含装配配合":"零件已按计算位置固定";
-                        System.Windows.Forms.MessageBox.Show("二级减速器原生零件与总装已保存（"+mode+"）。"+System.Environment.NewLine+output,"减速器生成器");
+                        string mode=editor.AddAssemblyMates?PluginLanguage.Text("含装配配合","with assembly mates"):PluginLanguage.Text("零件已按计算位置固定","components fixed at calculated positions");
+                        System.Windows.Forms.MessageBox.Show(PluginLanguage.Text("二级减速器原生零件与总装已保存（","Two-stage native models saved (")+mode+"）。"+System.Environment.NewLine+output,PluginLanguage.Text("减速器生成器","Reducer Generator"));
                     }
                 } else using(var editor=new ParameterEditor(path,true)) {
                     if(editor.ShowDialog()==System.Windows.Forms.DialogResult.OK) {
                         string output=Generator.Generate(app,editor.SnapshotPath,editor.ModelOutputRoot,editor.AddAssemblyMates);
                         Console.WriteLine(output);
-                        string mode=editor.AddAssemblyMates?"含装配配合":"零件已按计算位置固定";
-                        System.Windows.Forms.MessageBox.Show("一级减速器原生零件与总装已保存（"+mode+"）。"+System.Environment.NewLine+output,"减速器生成器");
+                        string mode=editor.AddAssemblyMates?PluginLanguage.Text("含装配配合","with assembly mates"):PluginLanguage.Text("零件已按计算位置固定","components fixed at calculated positions");
+                        System.Windows.Forms.MessageBox.Show(PluginLanguage.Text("一级减速器原生零件与总装已保存（","One-stage native models saved (")+mode+"）。"+System.Environment.NewLine+output,PluginLanguage.Text("减速器生成器","Reducer Generator"));
                     }
                 }
             } else if(args.Length>0 && args[0]=="--com-check") {
@@ -224,7 +233,7 @@ class Launcher
                     Console.WriteLine(component.Name2+" fixed="+component.IsFixed()+" resolved="+(component.GetModelDoc2()!=null));
                     if(component.GetModelDoc2()==null)throw new Exception("Unresolved component.");
                     if(flat&&((ModelDoc2)component.GetModelDoc2()).GetType()!=1)throw new Exception("Nested assembly found.");
-                    bool seal=flat&&Path.GetFileNameWithoutExtension(component.GetPathName()).EndsWith("_oil_seal");
+                    bool seal=flat&&ModelPresentation.ModelId(component.GetPathName()).EndsWith("_oil_seal");
                     if(seal){sealCount++;if(component.IsFixed()||component.GetConstrainedStatus()!=3)throw new Exception("Seal is not constrained by real mates.");}
                     else if(!component.IsFixed()&&((component.GetMates() as object[])??new object[0]).Length==0)throw new Exception("Floating component has no real mate.");
                 }
@@ -241,7 +250,7 @@ class Launcher
             } else if (args.Length > 1 && args[0] == "--edit-check") {
                 var doc=(ModelDoc2)app.GetOpenDocumentByName(Path.GetFullPath(args[1]));
                 if(doc==null) throw new Exception("Document is not open.");
-                var sketch=ModelPresentation.ChineseName("DrivenShaft_Revolve_Profile");
+                var sketch=ModelPresentation.Name("DrivenShaft_Revolve_Profile");
                 var dim=(Dimension)doc.Parameter("Axial_1@"+sketch) ??
                     (Dimension)doc.Parameter("Axial_1@DrivenShaft_Revolve_Profile");
                 if(dim==null) throw new Exception("Editable dimension missing.");
@@ -286,34 +295,35 @@ class Launcher
                     catch { loaded="legacy build without BuildLocation"; }
                     Console.WriteLine("Loaded="+loaded);
                     if(String.Equals(loaded,dll,StringComparison.OrdinalIgnoreCase))return 0;
-                    throw new Exception("SolidWorks 当前加载的是旧版插件。"+UpdateInstruction(dll)+" 当前构建："+dll);
+                    throw new Exception(PluginLanguage.Text("SolidWorks 当前加载的是旧版插件。","SOLIDWORKS is running an older add-in. ")+UpdateInstruction(dll)+PluginLanguage.Text(" 当前构建："," Current build: ")+dll);
                 }
                 ReducerAddin.Register(typeof(ReducerAddin));
                 int result = app.LoadAddIn(dll);
                 Console.WriteLine("LoadAddIn=" + result);
                 if (result != 0 && result != 2) return 1;
                 active=app.GetAddInObject(id);
-                if(active==null) throw new Exception("SOLIDWORKS 未暴露已加载的插件。"+UpdateInstruction(dll));
+                if(active==null) throw new Exception(PluginLanguage.Text("SOLIDWORKS 未暴露已加载的插件。","SOLIDWORKS did not expose the loaded add-in. ")+UpdateInstruction(dll));
                 string current;
                 try {current=active.BuildLocation();}catch {current="legacy build without BuildLocation";}
                 Console.WriteLine("Loaded="+current);
-                if(!String.Equals(current,dll,StringComparison.OrdinalIgnoreCase))throw new Exception("SolidWorks 保留了旧版插件 DLL。"+UpdateInstruction(dll)+" 目标构建："+dll);
+                if(!String.Equals(current,dll,StringComparison.OrdinalIgnoreCase))throw new Exception(PluginLanguage.Text("SolidWorks 保留了旧版插件 DLL。","SOLIDWORKS retained the previous add-in. ")+UpdateInstruction(dll)+PluginLanguage.Text(" 目标构建："," Target build: ")+dll);
             } else {
                 string parameters = args.Length > 0 ? Path.GetFullPath(args[0]) : Generator.DefaultParameters();
-                Console.WriteLine(Generator.Generate(app, parameters, Path.Combine(root, "output")));
+                Console.WriteLine(Generator.Generate(app, parameters, ReducerAddin.DefaultOutputDirectory(Path.Combine(root, "output"))));
             }
             return 0;
         } catch (OperationCanceledException ex) {
             Console.WriteLine(ex.Message);
             if(args.Length>0&&args[0]=="--editor") {
-                MessageBox.Show(ex.Message,"减速器建模");
+                MessageBox.Show(PluginLanguage.ErrorText(ex.Message),PluginLanguage.Text("减速器建模","Reducer Modeling"));
                 return 0;
             }
             return 2;
         } catch (Exception ex) {
             Console.Error.WriteLine(ex.ToString());
-            if(args.Length>0&&args[0]=="--remate-window")MessageBox.Show(ex.Message,"仅装配",MessageBoxButtons.OK,MessageBoxIcon.Error);
-            if(args.Length>0&&(args[0]=="--design"||args[0]=="--two-design"||args[0]=="--editor"))System.Windows.Forms.MessageBox.Show(ex.Message,"减速器设计",System.Windows.Forms.MessageBoxButtons.OK,System.Windows.Forms.MessageBoxIcon.Error);
+            if(args.Length>0&&args[0]=="--drawing-window")MessageBox.Show(PluginLanguage.ErrorText(ex.Message),PluginLanguage.Text("工程图生成","Generate Drawings"),MessageBoxButtons.OK,MessageBoxIcon.Error);
+            if(args.Length>0&&args[0]=="--remate-window")MessageBox.Show(PluginLanguage.ErrorText(ex.Message),PluginLanguage.Text("仅装配","Assemble only"),MessageBoxButtons.OK,MessageBoxIcon.Error);
+            if(args.Length>0&&(args[0]=="--design"||args[0]=="--two-design"||args[0]=="--editor"))System.Windows.Forms.MessageBox.Show(PluginLanguage.ErrorText(ex.Message),PluginLanguage.Text("减速器设计","Reducer Design"),System.Windows.Forms.MessageBoxButtons.OK,System.Windows.Forms.MessageBoxIcon.Error);
             return 1;
         }
     }

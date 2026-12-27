@@ -34,6 +34,11 @@ try {
         New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path $sourceRoot $file) -Destination $destination
     }
+    $templates = Join-Path $PSScriptRoot 'assets\model-templates'
+    if (Test-Path -LiteralPath $templates -PathType Container) {
+        $pluginAssets = New-Item -ItemType Directory -Path (Join-Path $plugin 'assets') -Force
+        Copy-Item -LiteralPath $templates -Destination $pluginAssets.FullName -Recurse
+    }
     $scripts = @('build-paths.ps1','install.ps1','unregister.ps1','setup.ps1','run.ps1')
     Copy-Item -LiteralPath ($scripts | ForEach-Object { Join-Path $PSScriptRoot $_ }) -Destination $plugin
     Get-ChildItem -LiteralPath $PSScriptRoot -File |

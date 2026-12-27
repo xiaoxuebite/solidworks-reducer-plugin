@@ -189,23 +189,24 @@ namespace ReducerSW {
             if(spec.hardware_version==2&&(h.axis_height<45||h.upper_height<45||h.roof_thickness<8||
                 h.front_wall<24||h.rear_wall<24||spec.end_cover_thickness<6))
                 throw new ArgumentException("二级标准件需要至少 45 mm 箱体半高、8 mm 顶壁、24 mm 端壁和 6 mm 端盖厚度。");
+            if(spec.hardware_version==2)TEndCoverScrewLength(spec.end_cover_thickness);
         }
 
         static string TMakeShaft(SldWorks app,TwoStageShaft shaft,TwoStagePair high,string output,List<object> metrics) {
-            var doc=NewDocument(app,1,shaft.name+"_shaft");
             var profile=new List<double[]>{new[]{0.0,0.0},new[]{0.0,shaft.sections[0].diameter/2}};
             double axial=0,gearStart=0;
             foreach(var section in shaft.sections) {
                 if(section.kind=="gear")gearStart=axial;
                 profile.Add(new[]{axial,section.diameter/2});axial+=section.length;profile.Add(new[]{axial,section.diameter/2});
             }
-            profile.Add(new[]{axial,0.0});Revolve(doc,profile.ToArray(),shaft.name+"_ShaftRevolve");
+            profile.Add(new[]{axial,0.0});
+            var doc=OpenOrBuildRevolvedBlank(app,shaft.name+"_shaft",output,profile.ToArray(),shaft.name+"_ShaftRevolve");
             if(shaft.name=="input") {
                 var parameters=new GearTrainSpec{module=high.module,pressure_angle=high.pressure_angle,helix_angle=high.helix_angle};
                 AddGearBody(app,doc,parameters,high.pinion_teeth,high.pinion_width,gearStart,high.pinion_phase_deg,true,"HighPinion_Involute");
             }
             for(int i=0;i<shaft.keyways.Length;i++)KeySlot(doc,shaft.keyways[i],i+1);
-            return SaveWithMetrics(app,doc,Path.Combine(output,shaft.name+"_shaft.SLDPRT"),metrics);
+            return SaveWithMetrics(app,doc,ModelPresentation.OutputPath(output,shaft.name+"_shaft.SLDPRT"),metrics);
         }
         static double TWheelPhase(TwoStagePair pair,int pinionAxisDirection) {
             double pitch=360.0/pair.wheel_teeth;
@@ -228,7 +229,7 @@ namespace ReducerSW {
             var doc=NewDocument(app,1,name);
             AddGearBody(app,doc,parameters,pinion?pair.pinion_teeth:pair.wheel_teeth,width,0,pinion?pair.pinion_phase_deg:TWheelPhase(pair,pinionAxisDirection),false,name+"_Involute");
             CutDrivenGearBore(app,doc,parameters);CutDrivenGearKeyway(app,doc,parameters);
-            return SaveWithMetrics(app,doc,Path.Combine(output,name+".SLDPRT"),metrics);
+            return SaveWithMetrics(app,doc,ModelPresentation.OutputPath(output,name+".SLDPRT"),metrics);
         }
         static HouseCurve[] TRectangle(double left,double bottom,double right,double top) {
             var points=new[]{new[]{left,bottom},new[]{right,bottom},new[]{right,top},new[]{left,top}};
@@ -274,11 +275,11 @@ namespace ReducerSW {
             }
             return keys.ToArray();
         }
-        static double TShaftDiameterAt(TwoStageShaft shaft,double station) {
+        static double TEndCoverShaftDiameter(TwoStageShaft shaft,double station,double outerStation) {
             double diameter=0;
-            for(int i=0;i<shaft.sections.Length;i++)if(station>=TStart(shaft,i)-1e-5&&station<=TStart(shaft,i+1)+1e-5)
+            double low=Math.Min(station,outerStation),high=Math.Max(station,outerStation);
+            for(int i=0;i<shaft.sections.Length;i++)if(Math.Min(high,TStart(shaft,i+1))-Math.Max(low,TStart(shaft,i))>1e-5)
                 diameter=Math.Max(diameter,shaft.sections[i].diameter);
-            if(diameter<=0)throw new ArgumentException("端盖轴孔无法定位轴段："+shaft.name);
             return diameter;
         }
         static string[] TMakeEndCovers(SldWorks app,TwoStageSpec spec,string output,List<object> metrics) {
@@ -288,10 +289,10 @@ namespace ReducerSW {
                 foreach(string side in new[]{"front","rear"}) {
                     bool front=side=="front";double exterior=front?spec.housing.y_min:spec.housing.y_max;
                     double station=(exterior-shaft.origin_y)/shaft.axis_direction;
-                    bool through=station>=0&&station<=TTotal(shaft);
+                    double outerStation=station+(front?-thickness:thickness)/shaft.axis_direction;
+                    double diameter=TEndCoverShaftDiameter(shaft,station,outerStation);
                     string name=shaft.name+"_"+side+"_end_cover";
-                    if(through) {
-                        double diameter=TShaftDiameterAt(shaft,station);
+                    if(diameter>0) {
                         result.Add(MakeRing(app,new Ring{name=name,outer_diameter=bearing.outer_diameter+16,inner_diameter=diameter+1,thickness=thickness,chamfer=0},output,metrics));
                     } else result.Add(MakeCover(app,new Cover{outer_diameter=bearing.outer_diameter+16,step_diameter=bearing.outer_diameter+8,
                         inner_recess_diameter=bearing.inner_diameter+4,total_thickness=thickness,step_height=thickness/2,recess_depth=.8},name,output,metrics));
@@ -315,7 +316,7 @@ namespace ReducerSW {
             foreach(var shaft in spec.shafts)foreach(string side in new[]{"front","rear"})result.Add(new AssemblyInstance{name=shaft.name+"_"+side+"_end_cover",file=shaft.name+"_"+side+"_end_cover.SLDPRT",x=shaft.center_x,
                 y=side=="front"?h.y_min-spec.end_cover_thickness:h.y_max,z=h.axis_height,axis_y_direction=1});
             if(spec.hardware_version==2)result.AddRange(TPlanHardware(spec));
-            var actual=new HashSet<string>(files.Select(Path.GetFileName),StringComparer.OrdinalIgnoreCase);
+            var actual=new HashSet<string>(files.Select(path=>ModelPresentation.ModelId(path)+".SLDPRT"),StringComparer.OrdinalIgnoreCase);
             var expected=new HashSet<string>(result.Select(i=>i.file),StringComparer.OrdinalIgnoreCase);
             if(!actual.SetEquals(expected))throw new ArgumentException("二级装配零件与计划不符：缺少 "+String.Join(",",expected.Except(actual))+"；多出 "+String.Join(",",actual.Except(expected)));
             return result;
@@ -330,14 +331,14 @@ namespace ReducerSW {
             return transform;
         }
 
-        static TwoStageAssemblyResult TAssemble(SldWorks app,TwoStageSpec spec,IEnumerable<string> paths,string output,bool addMates,string assemblyPath=null,List<object> review=null) {
+        static TwoStageAssemblyResult TAssemble(SldWorks app,TwoStageSpec spec,IEnumerable<string> paths,string output,bool addMates,string assemblyPath=null,List<object> review=null,bool inspectGearPitch=false) {
             GenerationControl.BeginAssembly();
-            var files=paths.ToArray();var plan=PlanTwoStageAssembly(spec,files);
+            var files=paths.ToArray();var partLookup=files.ToDictionary(ModelPresentation.ModelId,StringComparer.OrdinalIgnoreCase);var plan=PlanTwoStageAssembly(spec,files);
             var doc=NewDocument(app,2,"reducer_assembly");ShowCosmeticThreads(doc);var assembly=(AssemblyDoc)doc;var math=(MathUtility)app.GetMathUtility();var components=new Dictionary<string,Component2>();
             try {
                 foreach(var item in plan) {
-                    GenerationControl.Checkpoint("总装定位："+ModelPresentation.ChineseName(item.file)+"（"+(components.Count+1)+"/"+plan.Count+"）");
-                    var component=InsertSavedPart(app,doc,assembly,Path.Combine(output,item.file),item.x,item.y,item.z,item.name);
+                    GenerationControl.Checkpoint(PluginLanguage.Text("总装定位：","Placing component: ")+ModelPresentation.Name(item.file)+" ("+(components.Count+1)+"/"+plan.Count+")");
+                    var component=InsertSavedPart(app,doc,assembly,partLookup[Path.GetFileNameWithoutExtension(item.file)],item.x,item.y,item.z,item.name);
                     var transform=TAssemblyTransform(item);
                     if(!addMates&&component.IsFixed()) {
                         doc.ClearSelection2(true);
@@ -355,7 +356,7 @@ namespace ReducerSW {
                     }
                 }
                 if(!addMates) {
-                    GenerationControl.Checkpoint("正在固定总装零件");
+                    GenerationControl.Checkpoint(PluginLanguage.Text("正在固定总装零件","Fixing assembly components"));
                     doc.ClearSelection2(true);
                     foreach(var pair in components)
                         if(!pair.Value.Select4(true,null,false))throw new Exception("无法选择二级总装组件："+pair.Key);
@@ -367,10 +368,10 @@ namespace ReducerSW {
                         if(!pair.Value.IsFixed())throw new Exception("无法固定二级总装组件："+pair.Key);
                     }
                 }
-                if(addMates)GenerationControl.Checkpoint("正在添加总装配合");
+                if(addMates)GenerationControl.Checkpoint(PluginLanguage.Text("正在添加总装配合","Adding assembly mates"));
                 string interferenceIssue=null;
-                var mates=addMates?MateTwoStage(app,doc,assembly,spec,components,out interferenceIssue,review):new List<TwoStageMateRecord>();
-                GenerationControl.Checkpoint("正在重建总装");
+                var mates=addMates?MateTwoStage(app,doc,assembly,spec,components,out interferenceIssue,review,inspectGearPitch):new List<TwoStageMateRecord>();
+                GenerationControl.Checkpoint(PluginLanguage.Text("正在重建总装","Rebuilding assembly"));
                 doc.ClearSelection2(true);if(!doc.EditRebuild3())throw new Exception("二级总装重建失败。");
                 if((assembly.GetComponents(true) as object[]??new object[0]).Length!=plan.Count)throw new Exception("二级总装顶层组件数与计划不符。");
                 if(!addMates)foreach(var item in plan)
@@ -379,13 +380,14 @@ namespace ReducerSW {
                 int namingPreference=(int)swUserPreferenceToggle_e.swExtRefUpdateCompNames;
                 bool previousNaming=app.GetUserPreferenceToggle(namingPreference);
                 app.SetUserPreferenceToggle(namingPreference,false);
-                if(assemblyPath==null)assemblyPath=Path.Combine(output,"reducer_assembly.SLDASM");
+                if(assemblyPath==null)assemblyPath=ModelPresentation.OutputPath(output,"reducer_assembly.SLDASM");
                 if(interferenceIssue!=null) {
                     // Keep the trial angle and its active driving mate so the reported overlap can be inspected.
-                    assemblyPath=Path.Combine(output,"reducer_assembly_interference_"+Guid.NewGuid().ToString("N").Substring(0,8)+".SLDASM");
+                    assemblyPath=ModelPresentation.OutputPath(output,"reducer_assembly_interference_"+Guid.NewGuid().ToString("N").Substring(0,8)+".SLDASM");
                 }
                 try {
                     ModelPresentation.NameAssemblyComponents(app,doc,plan,components,mates);
+                    foreach(var item in plan)item.file=Path.GetFileName(partLookup[Path.GetFileNameWithoutExtension(item.file)]);
                     Save(doc,assemblyPath);
                 } catch(Exception error) {
                     if(interferenceIssue==null||error is OperationCanceledException)throw;
@@ -418,7 +420,7 @@ namespace ReducerSW {
                     } else {
                         var paths=Directory.GetFiles(folder,"*.SLDPRT").Where(path=>!Path.GetFileName(path).StartsWith("~$")).ToArray();
                         componentCount=CreateTotalAssembly(app,parameters,paths,folder,true,assemblyPath,assembly=>{
-                            GenerationControl.Checkpoint("正在检查一级总装当前位置的干涉");
+                            GenerationControl.Checkpoint(PluginLanguage.Text("正在检查一级总装当前位置的干涉","Checking one-stage assembly interference"));
                             var issues=new List<string>();
                             var hits=NativeAudit.ScanInterferences(assembly,issues);
                             review.Add(new {input_angle_deg=0.0,passed=issues.Count==0,interferences=hits,issues=issues});
@@ -440,9 +442,9 @@ namespace ReducerSW {
                 check_scope=stageCount==1?"static_assembly":stageCount==2?"sampled_motion":null,
                 assembly_path=saved?assemblyPath:null,angle_checks=review,error=error
             }));
-            string outcome=saved?"已保存新总装"+(componentCount>0?"（"+componentCount+" 个零部件）":"")+"。\n"+assemblyPath:"";
+            string outcome=saved?PluginLanguage.Text("已保存新总装","Saved new assembly")+(componentCount>0?PluginLanguage.Text("（"," (")+componentCount+PluginLanguage.Text(" 个零部件）"," components)"):"")+".\n"+assemblyPath:"";
             if(error!=null)outcome=(saved?outcome+"\n\n":"")+error;
-            return outcome+"\n\n干涉复核报告\n"+reportPath;
+            return outcome+PluginLanguage.Text("\n\n干涉复核报告\n","\n\nInterference report\n")+reportPath;
         }
         public static TwoStageAssemblyResult RemateTwoStage(SldWorks app,string output) {
             return RemateTwoStage(app,output,true);
@@ -450,15 +452,19 @@ namespace ReducerSW {
         public static TwoStageAssemblyResult RemateTwoStage(SldWorks app,string output,bool addMates) {
             return RemateTwoStage(app,output,addMates,null,null);
         }
-        internal static TwoStageAssemblyResult RemateTwoStage(SldWorks app,string output,bool addMates,string assemblyPath,List<object> review) {
+        public static TwoStageAssemblyResult RemateTwoStageWithGearPitchCheck(SldWorks app,string output) {
+            string name="reducer_assembly_pitch_check_"+Guid.NewGuid().ToString("N").Substring(0,8)+".SLDASM";
+            return RemateTwoStage(app,output,true,Path.Combine(Path.GetFullPath(output),name),null,true);
+        }
+        internal static TwoStageAssemblyResult RemateTwoStage(SldWorks app,string output,bool addMates,string assemblyPath,List<object> review,bool inspectGearPitch=false) {
             string folder=Path.GetFullPath(output);var json=new JavaScriptSerializer();
             var parameters=json.Deserialize<Parameters>(File.ReadAllText(Path.Combine(folder,"parameters.json")));
             if(parameters.schema_version!=5)throw new ArgumentException("此二级装配入口需要 schema v5 参数。");
-            ValidateTwoStage(parameters.two_stage);
+            ValidateTwoStage(parameters.two_stage);RegisterModelNames(parameters);
             var paths=Directory.GetFiles(folder,"*.SLDPRT").Where(path=>!Path.GetFileName(path).StartsWith("~$")).ToArray();
             var existing=new HashSet<IntPtr>((app.GetDocuments() as object[]??new object[0]).Select(DocumentIdentity));
             try {
-                var result=TAssemble(app,parameters.two_stage,paths,folder,addMates,assemblyPath,review);
+                var result=TAssemble(app,parameters.two_stage,paths,folder,addMates,assemblyPath,review,inspectGearPitch);
                 var manifestPath=Path.Combine(folder,"parts_manifest.json");
                 if(assemblyPath==null&&File.Exists(manifestPath)) {
                     var manifest=json.Deserialize<Dictionary<string,object>>(File.ReadAllText(manifestPath));
@@ -485,23 +491,28 @@ namespace ReducerSW {
             generationDocuments=new HashSet<IntPtr>();bool prompt=app.GetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate);
             app.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate,false);
             try {
-                foreach(var shaft in spec.shafts){paths.Add(TMakeShaft(app,shaft,spec.high_pair,output,metrics));log.Add("shaft "+shaft.name);}
+                var templates=new ModelTemplates(app,output,log);
+                foreach(var shaft in spec.shafts)paths.AddRange(templates.Parts("two-shaft",
+                    new {shaft.name,shaft.sections,shaft.keyways,high=shaft.name=="input"?spec.high_pair:null},metrics,
+                    ()=>new List<string>{TMakeShaft(app,shaft,spec.high_pair,output,metrics)}));
                 // The input shaft is mounted with a reversed local X axis in
                 // the reference assembly. External mesh hands must oppose in
                 // world coordinates, so the high wheel's local hand follows
                 // the input axis direction instead of blindly negating beta.
                 int inputDirection=TShaft(spec,"input").axis_direction;
-                paths.Add(TMakeGear(app,"high_wheel",spec.high_pair,false,-spec.high_pair.helix_angle*inputDirection,output,metrics,inputDirection));
-                paths.Add(TMakeGear(app,"low_pinion",spec.low_pair,true,spec.low_pair.helix_angle,output,metrics));
-                paths.Add(TMakeGear(app,"low_wheel",spec.low_pair,false,-spec.low_pair.helix_angle,output,metrics));
+                paths.AddRange(templates.Parts("two-high_wheel",new {spec.high_pair,inputDirection},metrics,()=>new List<string>{TMakeGear(app,"high_wheel",spec.high_pair,false,-spec.high_pair.helix_angle*inputDirection,output,metrics,inputDirection)}));
+                paths.AddRange(templates.Parts("two-low_pinion",spec.low_pair,metrics,()=>new List<string>{TMakeGear(app,"low_pinion",spec.low_pair,true,spec.low_pair.helix_angle,output,metrics)}));
+                paths.AddRange(templates.Parts("two-low_wheel",spec.low_pair,metrics,()=>new List<string>{TMakeGear(app,"low_wheel",spec.low_pair,false,-spec.low_pair.helix_angle,output,metrics)}));
                 var bearings=spec.bearings.Select(b=>new BearingSpec{name=b.name+"_bearing",catalog_name=b.catalog_name,inner_diameter=b.inner_diameter,outer_diameter=b.outer_diameter,width=b.width}).ToArray();
-                paths.AddRange(MakeBearings(app,bearings,output,metrics));
-                paths.AddRange(MakeAuxiliary(app,TKeys(spec),output,metrics));
-                paths.AddRange(TMakeHousing(app,spec,output,metrics));
-                paths.AddRange(TMakeEndCovers(app,spec,output,metrics));
-                if(spec.hardware_version==2)paths.AddRange(TMakeHardware(app,spec,output,metrics));
-                var assembled=TAssemble(app,spec,paths,output,addMates);
-                File.WriteAllText(Path.Combine(output,"parts_manifest.json"),serializer.Serialize(new{schema_version=5,units="mm",reducer_type="two_stage_spur",parts=metrics,assembly="reducer_assembly.SLDASM",component_count=assembled.instances.Count,instances=assembled.instances,top_level_mates=assembled.mates,assembly_mates_added=addMates,layout_scope=addMates?TwoStageMatedLayout:TwoStageFixedLayout}));
+                foreach(var bearing in bearings)
+                    paths.AddRange(templates.Parts("bearing",bearing,metrics,()=>MakeBearings(app,new[]{bearing},output,metrics)));
+                foreach(var key in TKeys(spec))
+                    paths.AddRange(templates.Parts("auxiliary",key,metrics,()=>MakeAuxiliary(app,new[]{key},output,metrics)));
+                paths.AddRange(templates.Parts("two-housing",spec,metrics,()=>TMakeHousing(app,spec,output,metrics)));
+                paths.AddRange(templates.Parts("two-covers",spec,metrics,()=>TMakeEndCovers(app,spec,output,metrics).ToList()));
+                if(spec.hardware_version==2)paths.AddRange(templates.Parts("two-hardware",spec,metrics,()=>TMakeHardware(app,spec,output,metrics)));
+                var assembled=templates.Assembly("two-assembly",new {spec,addMates},paths,()=>TAssemble(app,spec,paths,output,addMates));
+                File.WriteAllText(Path.Combine(output,"parts_manifest.json"),serializer.Serialize(new{schema_version=5,units="mm",reducer_type="two_stage_spur",parts=metrics,assembly=ModelPresentation.OutputFile("reducer_assembly.SLDASM"),component_count=assembled.instances.Count,instances=assembled.instances,top_level_mates=assembled.mates,assembly_mates_added=addMates,layout_scope=addMates?TwoStageMatedLayout:TwoStageFixedLayout}));
                 File.WriteAllText(Path.Combine(output,"two_stage_geometry.json"),serializer.Serialize(new{high_center_distance=(TPitchDiameter(spec.high_pair,spec.high_pair.pinion_teeth)+TPitchDiameter(spec.high_pair,spec.high_pair.wheel_teeth))/2,
                     low_center_distance=(TPitchDiameter(spec.low_pair,spec.low_pair.pinion_teeth)+TPitchDiameter(spec.low_pair,spec.low_pair.wheel_teeth))/2,
                     total_ratio=(double)spec.high_pair.wheel_teeth/spec.high_pair.pinion_teeth*spec.low_pair.wheel_teeth/spec.low_pair.pinion_teeth,

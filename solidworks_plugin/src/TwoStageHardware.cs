@@ -8,6 +8,16 @@ namespace ReducerSW {
     public static partial class Generator {
         const double TEndFlangeProjection=20;
         const double TEndFlangeHeight=35;
+        const double TEndCoverTapDepth=24;
+        internal static int TEndCoverScrewLength(double thickness) {
+            foreach(int length in new[]{20,25,30,35,40,45,50,55,60,65,70,75,80}
+                .OrderBy(length=>Math.Abs(length-thickness-22)))
+                if(length-thickness>=12 && length-thickness<=TEndCoverTapDepth) return length;
+            throw new ArgumentException("端盖厚度超出当前 M6 螺钉长度与有效旋入深度范围。");
+        }
+        static string TEndCoverScrewName(TwoStageSpec spec) {
+            return "two_socket_screw_m6x"+TEndCoverScrewLength(spec.end_cover_thickness);
+        }
         // GB reference assembly: 8 M8x80 + 2 M8x30, 10 nuts, 20 washers,
         // 28 M6x30 end-cover screws, 4 M5x10 inspection screws, two pins,
         // and one M12x25 drain screw with its seal. All stations follow the
@@ -83,7 +93,7 @@ namespace ReducerSW {
             lower.Add(TCircles("Lower_Pin_Holes",new[]{0.0,0.0,h.axis_height},new[]{1.0,0,0},new[]{0.0,1,0},-10,pins,3.65));
             upper.Add(TCircles("Upper_Pin_Holes",new[]{0.0,0.0,10.0},new[]{1.0,0,0},new[]{0.0,1,0},-10,pins,3.65));
             foreach(bool front in new[]{true,false}) {
-                double y=front?h.y_min:h.y_max,depth=front?-24:24;
+                double y=front?h.y_min:h.y_max,depth=front?-TEndCoverTapDepth:TEndCoverTapDepth;
                 foreach(bool top in new[]{false,true}) {
                     var points=new List<double[]>();
                     foreach(var b in spec.bearings)foreach(var offset in TCoverHoles(b))
@@ -106,8 +116,8 @@ namespace ReducerSW {
             return result.ToArray();
         }
         static void TDrillEndCover(SldWorks app,TwoStageSpec spec,TwoStageBearingSet bearing,string name,string output,List<object> metrics) {
-            GenerationControl.Checkpoint("正在生成："+ModelPresentation.ChineseName(name));
-            string path=Path.Combine(output,name+".SLDPRT");int error=0,warning=0;
+            GenerationControl.Checkpoint(PluginLanguage.Text("正在生成：","Generating: ")+ModelPresentation.Name(name));
+            string path=ModelPresentation.OutputPath(output,name+".SLDPRT");int error=0,warning=0;
             var doc=(ModelDoc2)app.OpenDoc6(path,1,1,"",ref error,ref warning);
             if(doc==null||error!=0)throw new Exception("Cannot reopen two-stage end cover for screw holes: "+name+" error="+error);
             try {
@@ -140,18 +150,18 @@ namespace ReducerSW {
             double minor=major-(major==12?1.75:major==6?1:.8);
             AddCosmeticThread(doc,new[]{length-.4,0.0,0.0},new[]{1.0,0,0},radius,
                 minor,length-.4,note,"External_"+note.Replace('×','x'));
-            return SaveWithMetrics(app,doc,Path.Combine(output,name+".SLDPRT"),metrics);
+            return SaveWithMetrics(app,doc,ModelPresentation.OutputPath(output,name+".SLDPRT"),metrics);
         }
         static string TMakeFlatWasher(SldWorks app,string output,List<object> metrics,string name,
             double inner,double outer,double thickness) {
             var doc=NewDocument(app,1,name);
             RevolvePolygon(doc,new[]{new[]{0.0,inner/2},new[]{0.0,outer/2},new[]{thickness,outer/2},new[]{thickness,inner/2}},"Flat_Washer");
-            return SaveWithMetrics(app,doc,Path.Combine(output,name+".SLDPRT"),metrics);
+            return SaveWithMetrics(app,doc,ModelPresentation.OutputPath(output,name+".SLDPRT"),metrics);
         }
         static string TMakePin(SldWorks app,string output,List<object> metrics) {
             var doc=NewDocument(app,1,"two_locating_pin");
             RevolvePolygon(doc,new[]{new[]{0.0,0.0},new[]{0.0,3.55},new[]{20.0,3.6},new[]{20.0,0.0}},"Locating_Pin");
-            return SaveWithMetrics(app,doc,Path.Combine(output,"two_locating_pin.SLDPRT"),metrics);
+            return SaveWithMetrics(app,doc,ModelPresentation.OutputPath(output,"two_locating_pin.SLDPRT"),metrics);
         }
         static string TMakeInspectionPart(SldWorks app,TwoStageSpec spec,string output,List<object> metrics,bool gasket) {
             double t=gasket?1.2:5;string name=gasket?"two_inspection_gasket":"two_inspection_plate";
@@ -167,7 +177,7 @@ namespace ReducerSW {
                 HMakeBolt(app,output,metrics,"two_hex_bolt_m8x30",4,30,13,5.3),
                 HMakeNut(app,output,metrics),
                 TMakeFlatWasher(app,output,metrics,"two_flat_washer_8",9,16,1.3),
-                TMakeSocketScrew(app,output,metrics,"two_socket_screw_m6x30",3,30,5,6,5),
+                TMakeSocketScrew(app,output,metrics,TEndCoverScrewName(spec),3,TEndCoverScrewLength(spec.end_cover_thickness),5,6,5),
                 TMakeSocketScrew(app,output,metrics,"two_socket_screw_m5x10",2.5,10,4.2,5,4),
                 TMakeSocketScrew(app,output,metrics,"two_socket_screw_m12x25",6,25,9,12,10),
                 TMakeFlatWasher(app,output,metrics,"two_drain_seal_12",13,20.8,2.2),
@@ -193,7 +203,7 @@ namespace ReducerSW {
                     var origin=new[]{TShaft(spec,bearing.name).center_x+offset[0],
                         front?h.y_min-spec.end_cover_thickness:h.y_max+spec.end_cover_thickness,
                         h.axis_height+offset[1]};
-                    list.Add(HInstance(bearing.name+"_"+side+"_screw_"+(++index),"two_socket_screw_m6x30",
+                    list.Add(HInstance(bearing.name+"_"+side+"_screw_"+(++index),TEndCoverScrewName(spec),
                         origin,front?yAxis:new[]{0.0,-1.0,0.0},up));
                 }
             }
@@ -217,7 +227,7 @@ namespace ReducerSW {
             Component2 axisDriver,Component2 axialDriver,Component2 driven,
             double driverRadius,double drivenRadius,double[] axis,double[] point,int axialWorldAxis,
             string label,List<TwoStageMateRecord> records) {
-            GenerationControl.Checkpoint("正在配合："+ModelPresentation.ChineseName(driven.GetPathName()));
+            GenerationControl.Checkpoint(PluginLanguage.Text("正在配合：","Mating: ")+ModelPresentation.Name(driven.GetPathName()));
             TRecord(records,axisDriver,driven,"concentric",HConcentric(app,doc,assembly,axisDriver,driven,
                 driverRadius,drivenRadius,axis,point,label+"_axis"));
             var a=(double[])axialDriver.Transform2.ArrayData;var b=(double[])driven.Transform2.ArrayData;

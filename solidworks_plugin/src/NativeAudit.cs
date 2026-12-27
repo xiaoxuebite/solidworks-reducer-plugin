@@ -92,7 +92,7 @@ namespace ReducerSW {
                 throw new InvalidOperationException("Could not transform a temporary solid into assembly coordinates.");
             return copy;
         }
-        static double IntersectionVolume(Component2 first,Component2 second) {
+        internal static double IntersectionVolume(Component2 first,Component2 second) {
             var firstBodies=SolidBodies(first);
             var secondBodies=SolidBodies(second);
             var firstTransform=first.Transform2;
@@ -120,6 +120,7 @@ namespace ReducerSW {
             return volume;
         }
         static bool IsGearMesh(string first,string second) {
+            first=ModelPresentation.ModelId(first)+".SLDPRT";second=ModelPresentation.ModelId(second)+".SLDPRT";
             const string onePinion="drive_gear_shaft.SLDPRT",oneWheel="driven_gear.SLDPRT";
             if ((String.Equals(first,onePinion,StringComparison.OrdinalIgnoreCase)&&String.Equals(second,oneWheel,StringComparison.OrdinalIgnoreCase))||
                 (String.Equals(first,oneWheel,StringComparison.OrdinalIgnoreCase)&&String.Equals(second,onePinion,StringComparison.OrdinalIgnoreCase)))return true;
@@ -160,15 +161,17 @@ namespace ReducerSW {
                     }
                     reports.Add(new {first_file=a,second_file=b,volume_mm3=volume,
                         detector_volume_mm3=reportedVolume,allowed=false,possible=hit.IsPossibleInterference});
-                    if(volume>volumeTolerance)issues.Add("Solid interference: "+a+" / "+b+
-                        " volume="+volume.ToString("0.###",CultureInfo.InvariantCulture)+" mm3");
+                    if(volume>volumeTolerance)issues.Add(PluginLanguage.Text("实体干涉：","Solid interference: ")+a+" / "+b+
+                        PluginLanguage.Text("，体积="," volume=")+volume.ToString("0.###",CultureInfo.InvariantCulture)+" mm3");
                 }
             } finally {detector.Done();}
             return reports;
         }
         public static string RunInterferenceOnly(SldWorks app,string directory) {
             string folder=Path.GetFullPath(directory);
-            string assemblyPath=Path.Combine(folder,"reducer_assembly.SLDASM");
+            string assemblyPath=ModelPresentation.FindModel(folder,"reducer_assembly.SLDASM")??ModelPresentation.OutputPath(folder,"reducer_assembly.SLDASM");
+            var recipe=Path.Combine(folder,"parameters.json");
+            if(File.Exists(recipe))Generator.RegisterModelNames(new JavaScriptSerializer().Deserialize<Parameters>(File.ReadAllText(recipe)));
             var before=new HashSet<IntPtr>();
             foreach(object item in app.GetDocuments() as object[]??new object[0])before.Add(Identity(item));
             ModelDoc2 doc=null;bool owned=false;
@@ -200,6 +203,7 @@ namespace ReducerSW {
             var manifest=json.Deserialize<Manifest>(File.ReadAllText(Path.Combine(folder,"parts_manifest.json")));
             if(manifest==null||manifest.parts==null||manifest.parts.Length==0)throw new ArgumentException("Audit needs a non-empty parts manifest.");
             var parameters=json.Deserialize<Parameters>(File.ReadAllText(Path.Combine(folder,"parameters.json")));
+            Generator.RegisterModelNames(parameters);
             var initiallyOpen=new HashSet<IntPtr>();
             foreach(object item in app.GetDocuments() as object[]??new object[0])initiallyOpen.Add(Identity(item));
             var ownedPaths=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -240,7 +244,7 @@ namespace ReducerSW {
                                 {"gb_o_ring_19x1p8.SLDPRT",new[]{0.0,1.8}}
                             };
                             double[] axial;
-                            if(expectedAxial.TryGetValue(metric.file,out axial)&&bodies!=null) {
+                            if(expectedAxial.TryGetValue(ModelPresentation.ModelId(metric.file)+".SLDPRT",out axial)&&bodies!=null) {
                                 double min=Double.PositiveInfinity,max=Double.NegativeInfinity;
                                 foreach(Body2 body in bodies) {
                                     var box=(double[])body.GetBodyBox();
@@ -252,10 +256,10 @@ namespace ReducerSW {
                                         " expected="+axial[0]+".."+axial[1]+" mm");
                             }
                         }
-                        bool bearing=(parameters.bearings??new BearingSpec[0]).Any(b=>b.name==Path.GetFileNameWithoutExtension(metric.file));
+                        bool bearing=(parameters.bearings??new BearingSpec[0]).Any(b=>b.name==ModelPresentation.ModelId(metric.file));
                         if(bearing&&torusBodies!=2)localIssues.Add("Both bearing race bodies must have a true toroidal raceway.");
                         if(bearing) {
-                            var spec=parameters.bearings.First(b=>b.name==Path.GetFileNameWithoutExtension(metric.file));
+                            var spec=parameters.bearings.First(b=>b.name==ModelPresentation.ModelId(metric.file));
                             try {Generator.ValidateBearingGeometry(doc,spec);}
                             catch(Exception geometry){localIssues.Add("Bearing rolling geometry: "+geometry.Message);}
                         }
@@ -273,7 +277,7 @@ namespace ReducerSW {
                         if(!mass.Recalculate())throw new Exception("High-accuracy mass calculation failed.");
                         double volume=mass.Volume*1e9;
                         if(Double.IsNaN(volume)||Double.IsInfinity(volume)||volume<=0)localIssues.Add("Invalid high-accuracy volume.");
-                        var auxiliary=(parameters.auxiliary??new AuxiliarySpec[0]).FirstOrDefault(a=>a.name==Path.GetFileNameWithoutExtension(metric.file));
+                        var auxiliary=(parameters.auxiliary??new AuxiliarySpec[0]).FirstOrDefault(a=>a.name==ModelPresentation.ModelId(metric.file));
                         double? reference=auxiliary!=null&&auxiliary.reference_volume_mm3>0?(double?)auxiliary.reference_volume_mm3:null;
                         bool dirtyAfter=doc.GetSaveFlag();
                         if(dirtyBefore!=dirtyAfter)localIssues.Add("Document save flag changed during read-only audit.");
@@ -319,13 +323,13 @@ namespace ReducerSW {
                         else if(part.GetType()!=1)localIssues.Add("Component is not a part: "+component.Name2);
                         var mates=component.GetMates() as object[]??new object[0];
                         bool fixedComponent=component.IsFixed();int constrained=component.GetConstrainedStatus();
-                        bool seal=Path.GetFileNameWithoutExtension(componentFile).EndsWith("_oil_seal",StringComparison.OrdinalIgnoreCase);
+                        bool seal=ModelPresentation.ModelId(componentFile).EndsWith("_oil_seal",StringComparison.OrdinalIgnoreCase);
                         if(fixedLayout) {
                             if(!fixedComponent||mates.Length!=0)localIssues.Add("Fixed layout component must be fixed with no mates: "+component.Name2);
                         }
                         else if(seal){sealCount++;if(fixedComponent||constrained!=3||mates.Length<3)localIssues.Add("Oil seal lacks its three constraining mates: "+component.Name2);}
                         else if(plannedNative) {
-                            bool grounded=String.Equals(componentFile,"housing.SLDPRT",StringComparison.OrdinalIgnoreCase);
+                            bool grounded=String.Equals(ModelPresentation.ModelId(componentFile),"housing",StringComparison.OrdinalIgnoreCase);
                             if(grounded) {if(!fixedComponent)localIssues.Add("Housing is not grounded.");}
                             else if(fixedComponent||mates.Length<(twoStage?2:1))localIssues.Add("Component is fixed or lacks its required native mates: "+component.Name2+" fixed="+fixedComponent+" mates="+mates.Length);
                         }
@@ -404,8 +408,8 @@ namespace ReducerSW {
                                     " tooth pair="+stage.pinion+"/"+stage.wheel);
                             string driverFile=stage.driver.Substring(0,stage.driver.LastIndexOf('-'))+".SLDPRT";
                             string drivenFile=stage.driven.Substring(0,stage.driven.LastIndexOf('-'))+".SLDPRT";
-                            if(!String.Equals(firstFile,driverFile,StringComparison.OrdinalIgnoreCase)||
-                               !String.Equals(secondFile,drivenFile,StringComparison.OrdinalIgnoreCase))
+                            if(!String.Equals(ModelPresentation.ModelId(firstFile),ModelPresentation.ModelId(driverFile),StringComparison.OrdinalIgnoreCase)||
+                               !String.Equals(ModelPresentation.ModelId(secondFile),ModelPresentation.ModelId(drivenFile),StringComparison.OrdinalIgnoreCase))
                                 localIssues.Add("Gear motion mate references wrong shaft pair: "+stage.name+" actual="+first+"/"+second);
                             gearMateReports.Add(new {name=stage.name,driver=first,driven=second,driver_file=firstFile,driven_file=secondFile,numerator=numerator,
                                 denominator=denominator,reverse=gearData!=null&&gearData.Reverse,tooth_ratio_matches=toothRatio});

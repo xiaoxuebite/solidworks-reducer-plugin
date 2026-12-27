@@ -138,7 +138,7 @@ namespace ReducerSW {
                 throw new Exception("二级传动试转无法求解输入轴角度："+(angle*180/Math.PI).ToString("0.###")+"°");
         }
         static string TReleaseMotion(ModelDoc2 doc,AssemblyDoc assembly,TwoStageSpec spec,
-            Dictionary<string,Component2> parts,Feature inputPhase,List<object> review) {
+            Dictionary<string,Component2> parts,Feature inputPhase,List<object> review,bool inspectGearPitch) {
             var initial=parts.ToDictionary(part=>part.Key,part=>(double[])part.Value.Transform2.ArrayData);
             var input=parts["input_shaft"];
             var middle=parts["intermediate_shaft"];
@@ -149,13 +149,12 @@ namespace ReducerSW {
             double highRatio=(double)spec.high_pair.pinion_teeth/spec.high_pair.wheel_teeth;
             double lowRatio=(double)spec.low_pair.pinion_teeth/spec.low_pair.wheel_teeth;
             double highPitch=2*Math.PI/spec.high_pair.pinion_teeth;
-            double lowPitchAtInput=Math.Min(Math.PI/3,2*Math.PI/(spec.low_pair.pinion_teeth*highRatio));
-            var angles=new[]{0.0}.Concat(new[]{highPitch,lowPitchAtInput}.SelectMany(pitch=>
-                Enumerable.Range(1,4).Select(step=>pitch*step/4))).Distinct().OrderBy(angle=>angle);
-            foreach(double angle in angles) {
+            double lowPitchAtInput=2*Math.PI/(spec.low_pair.pinion_teeth*highRatio);
+            double probe=Math.Min(Math.PI/180,Math.Min(highPitch,lowPitchAtInput)/4);
+            foreach(double angle in new[]{probe,0.0}) {
                 double degreesValue=angle*180/Math.PI;
                 string degrees=degreesValue.ToString("0.###")+"°";
-                GenerationControl.Checkpoint("二级传动试转："+degrees);
+                GenerationControl.Checkpoint(PluginLanguage.Text("二级传动试转：","Testing two-stage motion at angle: ")+degrees);
                 TDrivePhase(doc,phase,angle);
                 double inputTurn=TShaftRotation(initial["input_shaft"],(double[])input.Transform2.ArrayData);
                 double middleTurn=TShaftRotation(initial["intermediate_shaft"],(double[])middle.Transform2.ArrayData);
@@ -164,18 +163,37 @@ namespace ReducerSW {
                     Math.Abs(middleTurn+inputTurn*highRatio)>1e-5||
                     Math.Abs(outputTurn+middleTurn*lowRatio)>1e-5)
                     throw new Exception("二级传动试转与齿数比不符，输入轴角度 "+degrees);
-                var issues=new List<string>();
-                List<object> hits;
-                try {
-                    hits=NativeAudit.ScanInterferences(assembly,issues);
-                } catch(Exception error) {
-                    if(review!=null)review.Add(new {input_angle_deg=degreesValue,passed=false,error=error.Message});
-                    return "二级传动试转在 "+degrees+" 无法完成干涉检查："+error.Message;
+            }
+            var issues=new List<string>();
+            GenerationControl.Checkpoint(PluginLanguage.Text("正在检查二级总装静态干涉","Checking two-stage assembly interference"));
+            try {
+                var hits=NativeAudit.ScanInterferences(assembly,issues);
+                if(review!=null)review.Add(new {input_angle_deg=0.0,passed=issues.Count==0,interferences=hits,issues=issues});
+            } catch(Exception error) {
+                if(review!=null)review.Add(new {input_angle_deg=0.0,passed=false,error=error.Message});
+                return "二级总装静态干涉检查无法完成："+error.Message;
+            }
+            if(issues.Count>0)return "二级总装静态干涉检查未通过："+String.Join("；",issues);
+            if(inspectGearPitch) {
+                foreach(var stage in new[]{
+                    new{name="高速级",pitch=highPitch,first="input_shaft",second="high_wheel"},
+                    new{name="低速级",pitch=lowPitchAtInput,first="low_pinion",second="low_wheel"}}) {
+                    for(int step=1;step<=16;step++) {
+                        double angle=stage.pitch*step/16;
+                        double degreesValue=angle*180/Math.PI;
+                        GenerationControl.Checkpoint(stage.name+"齿距干涉抽查："+degreesValue.ToString("0.###")+"°");
+                        TDrivePhase(doc,phase,angle);
+                        double volume;
+                        try {
+                            volume=NativeAudit.IntersectionVolume(parts[stage.first],parts[stage.second]);
+                        } catch(Exception error) {
+                            if(review!=null)review.Add(new {stage=stage.name,input_angle_deg=degreesValue,passed=false,error=error.Message});
+                            return stage.name+"齿距干涉抽查无法完成："+error.Message;
+                        }
+                        if(review!=null)review.Add(new {stage=stage.name,input_angle_deg=degreesValue,volume_mm3=volume,passed=volume<=0.1});
+                        if(volume>0.1)return stage.name+"齿距干涉抽查未通过，输入轴角度 "+degreesValue.ToString("0.###")+"°，重叠 "+volume.ToString("0.###")+" mm³。";
+                    }
                 }
-                if(review!=null)review.Add(new {input_angle_deg=degreesValue,passed=issues.Count==0,interferences=hits,issues=issues});
-                if(issues.Count>0)
-                    return "二级传动试转在 "+degrees+" 干涉检查未通过："+String.Join("；",issues);
-                Console.WriteLine("Two-stage motion "+degrees+": interference detections="+hits.Count);
             }
             TDrivePhase(doc,phase,0);
             if(!inputPhase.SetSuppression2((int)swFeatureSuppressionAction_e.swSuppressFeature,
@@ -191,18 +209,18 @@ namespace ReducerSW {
             return null;
         }
         static List<TwoStageMateRecord> MateTwoStage(SldWorks app,ModelDoc2 doc,AssemblyDoc assembly,
-            TwoStageSpec spec,Dictionary<string,Component2> parts,out string interferenceIssue,List<object> review) {
+            TwoStageSpec spec,Dictionary<string,Component2> parts,out string interferenceIssue,List<object> review,bool inspectGearPitch) {
             BatchNativeMates=true;
             try {
                 TwoStageMateNames=new HashSet<string>(AssemblyMateFeatures(doc).Select(f=>f.Name),StringComparer.Ordinal);
-                return MateTwoStageBatch(app,doc,assembly,spec,parts,out interferenceIssue,review);
+                return MateTwoStageBatch(app,doc,assembly,spec,parts,out interferenceIssue,review,inspectGearPitch);
             } finally {
                 TwoStageMateNames=null;
                 BatchNativeMates=false;
             }
         }
         static List<TwoStageMateRecord> MateTwoStageBatch(SldWorks app,ModelDoc2 doc,AssemblyDoc assembly,
-            TwoStageSpec spec,Dictionary<string,Component2> parts,out string interferenceIssue,List<object> review) {
+            TwoStageSpec spec,Dictionary<string,Component2> parts,out string interferenceIssue,List<object> review,bool inspectGearPitch) {
             var mates=new List<TwoStageMateRecord>();var housing=parts["housing"];
             int light=assembly.GetLightWeightComponentCount();
             if(light>0){assembly.ResolveAllLightweight();doc.EditRebuild3();}
@@ -215,7 +233,7 @@ namespace ReducerSW {
             TRecord(mates,housing,cover,"coincident",TPlaneMate(app,doc,assembly,housing,2,cover,2,0,"cover_x"));
             TRecord(mates,housing,cover,"distance",TPlaneMate(app,doc,assembly,housing,0,cover,0,spec.housing.axis_height,"cover_split"));
             foreach(var shaft in spec.shafts) {
-                GenerationControl.Checkpoint("正在配合："+ModelPresentation.ChineseName(shaft.name+"_shaft"));
+                GenerationControl.Checkpoint(PluginLanguage.Text("正在配合：","Mating: ")+ModelPresentation.Name(shaft.name+"_shaft"));
                 var component=parts[shaft.name+"_shaft"];var bearing=TBearing(spec,shaft.name);
                 TRecord(mates,housing,component,"concentric",TConcentric(app,doc,assembly,housing,component,bearing.outer_diameter/2+.05,bearing.inner_diameter/2,shaft.name+"_shaft_axis"));
                 TRecord(mates,housing,component,"distance",TPlaneMate(app,doc,assembly,housing,1,component,2,Math.Abs(shaft.origin_y),shaft.name+"_shaft_axial"));
@@ -260,7 +278,7 @@ namespace ReducerSW {
             if(spec.hardware_version==2)TMateHardware(app,doc,assembly,spec,parts,mates);
             doc.ClearSelection2(true);if(!doc.EditRebuild3())throw new Exception("二级配合总装重建失败。");
             ValidateAssemblyMates(doc);
-            interferenceIssue=TReleaseMotion(doc,assembly,spec,parts,inputPhase,review);
+            interferenceIssue=TReleaseMotion(doc,assembly,spec,parts,inputPhase,review,inspectGearPitch);
             if(interferenceIssue!=null)return mates;
             foreach(var part in parts) {
                 if(part.Key=="housing")continue;

@@ -27,9 +27,9 @@ namespace ReducerSW {
             var lowThrough=(p.through_covers??new ThroughCover[0]).FirstOrDefault(c=>c.name=="low_through_cover");
             var highThrough=(p.through_covers??new ThroughCover[0]).FirstOrDefault(c=>c.name=="high_through_cover");
             foreach(string path in files) {
-                string name=Path.GetFileNameWithoutExtension(path);
+                string name=ModelPresentation.ModelId(path);
                 if(p.hardware_version==1&&HardwarePartNames.Contains(name))continue;
-                var placement=new AssemblyInstance{name=name,file=Path.GetFileName(path),axis_y_direction=1};
+                var placement=new AssemblyInstance{name=name,file=name+".SLDPRT",axis_y_direction=1};
                 if(dat==null) {
                     placement.y=result.Count*100;
                     if(name.EndsWith("_oil_seal")){var cover=result.FirstOrDefault(i=>i.name==name.Replace("_oil_seal","_through_cover"));if(cover!=null)placement.y=cover.y;}
@@ -578,13 +578,15 @@ namespace ReducerSW {
         static TotalAssemblyResult CreateTotalAssembly(SldWorks app,Parameters p,IEnumerable<string> partPaths,
             string output,bool addMates,string assemblyPath,Action<AssemblyDoc> inspect) {
             GenerationControl.BeginAssembly();
-            var files=partPaths.ToArray();var result=new TotalAssemblyResult{instances=PlanAssembly(p,files)};
+            var files=partPaths.ToArray();RegisterModelNames(p);
+            var paths=files.ToDictionary(ModelPresentation.ModelId,StringComparer.OrdinalIgnoreCase);
+            var result=new TotalAssemblyResult{instances=PlanAssembly(p,files)};
             bool nativeMating=p.schema_version>=4&&p.housing!=null&&p.assembly_layout!=null;
             var doc=NewDocument(app,2,"reducer_assembly");ShowCosmeticThreads(doc);var assembly=(AssemblyDoc)doc;var math=(MathUtility)app.GetMathUtility();var components=new Dictionary<string,Component2>();
             try {
             foreach(var item in result.instances) {
-                GenerationControl.Checkpoint("总装定位："+ModelPresentation.ChineseName(item.file)+"（"+(components.Count+1)+"/"+result.instances.Count+"）");
-                var component=InsertSavedPart(app,doc,assembly,Path.Combine(output,item.file),item.x,item.y,item.z,item.name);
+                GenerationControl.Checkpoint(PluginLanguage.Text("总装定位：","Placing component: ")+ModelPresentation.Name(item.file)+" ("+(components.Count+1)+"/"+result.instances.Count+")");
+                var component=InsertSavedPart(app,doc,assembly,paths[Path.GetFileNameWithoutExtension(item.file)],item.x,item.y,item.z,item.name);
                 int d=item.axis_y_direction;
                 double[] transform={0,d,0,-d,0,0,0,0,1,M(item.x),M(item.y),M(item.z),1,0,0,0};
                 if(item.placement!=null)for(int n=0;n<9;n++)transform[n]=item.placement[n];
@@ -606,7 +608,7 @@ namespace ReducerSW {
             }
             var relaxed=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if(addMates) {
-                GenerationControl.Checkpoint("正在添加总装配合");
+                GenerationControl.Checkpoint(PluginLanguage.Text("正在添加总装配合","Adding assembly mates"));
                 if(nativeMating) {
                     BatchNativeMates=true;
                     try {result.native_mates=MateOneStage(app,doc,assembly,p,components,result.seal_mates);}
@@ -620,7 +622,7 @@ namespace ReducerSW {
                     }
                 }
             }
-            GenerationControl.Checkpoint("正在重建总装");
+            GenerationControl.Checkpoint(PluginLanguage.Text("正在重建总装","Rebuilding assembly"));
             doc.ClearSelection2(true);
             if(!doc.EditRebuild3()&&!addMates)throw new Exception("一级总装重建失败。");
             ValidateAssemblyMates(doc);
@@ -654,7 +656,8 @@ namespace ReducerSW {
             app.SetUserPreferenceToggle(namingPreference,false);
             try {
                 ModelPresentation.NameAssemblyComponents(app,doc,result.instances,components,result.native_mates);
-                Save(doc,assemblyPath??Path.Combine(output,"reducer_assembly.SLDASM"));
+                foreach(var item in result.instances)item.file=Path.GetFileName(paths[Path.GetFileNameWithoutExtension(item.file)]);
+                Save(doc,assemblyPath??ModelPresentation.OutputPath(output,"reducer_assembly.SLDASM"));
             } catch {app.SetUserPreferenceToggle(namingPreference,previousNaming);throw;}
             ValidateAssemblyMates(doc);
             if(inspect!=null)inspect(assembly);
