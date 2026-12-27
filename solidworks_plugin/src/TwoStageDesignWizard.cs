@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -220,6 +220,7 @@ namespace ReducerSW {
             shaftResults.Rows.Clear();foreach(var item in Map(Get(design,"shafts"))){var shaft=Map(item.Value);
                 shaftResults.Rows.Add(ShaftLabel(item.Key),Display(Get(shaft,"power_kw")),Display(Get(shaft,"speed_rpm")),Display(Get(shaft,"torque_nmm")),
                     Display(Get(shaft,"bearing")),Display(Get(shaft,"bearing_life_h")),Display(Get(shaft,"shaft_stress_mpa")));}
+            var failedChecks=new List<string>();
             checks.Rows.Clear();foreach(var item in Map(Get(design,"checks"))){var check=Map(item.Value);object limit=Get(check,"limit")??Get(check,"minimum")??Get(check,"limits");
                 bool passed=Flag(check,"passed");
                 string value=Display(Get(check,"value")),target=Display(limit);
@@ -227,6 +228,7 @@ namespace ReducerSW {
                     value=passed?"Geometry verified":"Geometry needs review";
                     target="Schema v5 assembly layout";
                 }
+                if(!passed)failedChecks.Add(CheckLabel(item.Key));
                 int row=checks.Rows.Add(CheckLabel(item.Key),value,target,passed?PluginLanguage.Text("满足","Pass"):PluginLanguage.Text("需调整","Review"));
                 checks.Rows[row].Cells[3].Style.ForeColor=Flag(check,"passed")?Color.DarkGreen:Color.Firebrick;}
             var process=new System.Text.StringBuilder();
@@ -243,10 +245,15 @@ namespace ReducerSW {
                 process.AppendLine("适用范围与复核项");
                 foreach(object item in Items(Get(design,"limitations")))process.AppendLine("• "+Display(item));
             }
+            if(failedChecks.Count>0)
+                process.Insert(0,PluginLanguage.Text("未通过的校核项","Failed checks")+" ("+failedChecks.Count+") "+
+                    String.Join(PluginLanguage.Text("、",", "),failedChecks)+System.Environment.NewLine+
+                    PluginLanguage.Text("请按下表核对计算值与要求值。轴承、轴径和键规格沿用参考设计，调整齿轮后仍需单独校核。",
+                        "Compare actual and required values. Bearings, journals and keys retain their reference sizes and need separate checks.")+System.Environment.NewLine);
             steps.Text=process.ToString();
             generationSummary.Text=PluginLanguage.Text("减速器输入功率/转速：","Reducer input power and speed:")+Display(Get(values,"input_power_kw"))+" kW / "+Display(Get(values,"input_speed_rpm"))+" r/min。"+System.Environment.NewLine+
                 PluginLanguage.Text("高速级/低速级实际传动比：","Actual high- and low-stage ratios:")+Display(Get(ratio,"high"))+" / "+Display(Get(ratio,"low"))+PluginLanguage.Text("；输出转速 ",", output speed ")+Display(Get(ratio,"output_speed_rpm"))+" r/min。"+System.Environment.NewLine+
-                PluginLanguage.Text("校核状态：","Check status:")+(Flag(design,"system_checks_passed")?PluginLanguage.Text("初步通过，可导出","Preliminary checks passed. Export is available."):PluginLanguage.Text("有未通过项，请查看第 7 步","Some checks failed. See Calculations and checks."))+System.Environment.NewLine+
+                PluginLanguage.Text("校核状态：","Check status:")+(Flag(design,"system_checks_passed")?PluginLanguage.Text("初步通过，可导出","Preliminary checks passed. Export is available."):PluginLanguage.Text("有未通过项，请查看第 7 步","Some checks failed. See Calculations and checks.")+" "+String.Join(PluginLanguage.Text("、",", "),failedChecks.ToArray()))+System.Environment.NewLine+
                 PluginLanguage.Text("模型基于参考件的三轴、轴承和箱体结构；改变轴颈、轴承或键规格需重新校核。","The model follows the reference shafts, bearings, and housing. Recheck after changing journals, bearings, or keys.");}
         static IEnumerable Items(object value){return value as IEnumerable??new object[0];}
         static string ShaftLabel(string key){switch(key){case "input":return PluginLanguage.Text("高速轴","High-speed shaft");case "intermediate":return PluginLanguage.Text("中间轴","Intermediate shaft");case "output":return PluginLanguage.Text("低速轴","Low-speed shaft");default:return key;}}

@@ -39,8 +39,14 @@ def main():
         print(name, design['system_checks_passed'], result.returncode, flush=True)
         if result.returncode:
             print(result.stderr.decode('utf-8',errors='replace'), flush=True)
-    assert set(passed) == set(models) - {'wider_gears'}
-    assert not models['wider_gears']['checks']['native_geometry']['passed']
+    assert set(passed) == set(models)
+    wide = calculate(dict(high_pinion_width=64, high_wheel_width=59,
+                          low_pinion_width=113, low_wheel_width=108))
+    assert wide['checks']['native_geometry']['passed']
+    layout = wide['model_parameters']['two_stage']
+    assert all(section['length'] > 0 for shaft in layout['shafts'] for section in shaft['sections'])
+    assert layout['housing']['y_max'] == 295
+    assert all(b['rear_y'] in (257, 258) for b in layout['bearings'])
     for thickness in (6, 12, 18, 24, 35):
         model = models['baseline']['model_parameters']
         model['two_stage']['end_cover_thickness'] = thickness

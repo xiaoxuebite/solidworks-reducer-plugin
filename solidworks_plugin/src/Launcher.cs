@@ -9,6 +9,15 @@ using SolidWorks.Interop.sldworks;
 
 class Launcher
 {
+    internal static void CheckRevision(string revision) {
+        int major;
+        if(!Int32.TryParse((revision??"").Split('.')[0],System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture,out major)||major<32)
+            throw new InvalidOperationException(PluginLanguage.Text(
+                "需要 SOLIDWORKS 2024 或更高版本，检测到的内部版本号为 ",
+                "SOLIDWORKS 2024 or later required. Detected revision ")+(revision??"?"));
+    }
+
     static string ReadImport(string path, out Dictionary<string,object> project, out bool twoStage) {
         path=Path.GetFullPath(path);
         var json=new JavaScriptSerializer{MaxJsonLength=32*1024*1024,RecursionLimit=128};
@@ -93,7 +102,7 @@ class Launcher
                 SldWorks designApp=null;
                 try {designApp=(SldWorks)Marshal.GetActiveObject("SldWorks.Application");}
                 catch(COMException) {}
-                if(designApp!=null&&!designApp.RevisionNumber().StartsWith("32."))throw new Exception(PluginLanguage.Text("完整设计的原生建模需要 SOLIDWORKS 2024，请切换到 2024 后重试。","Native generation requires SOLIDWORKS 2024."));
+                if(designApp!=null)CheckRevision(designApp.RevisionNumber());
                 RunDesign(designApp,args[0]=="--two-design");
                 return 0;
             }
@@ -105,7 +114,7 @@ class Launcher
                 Generator.Validate(p);Console.WriteLine("Parameter validation: PASS");return 0;
             }
             var app = (SldWorks)Marshal.GetActiveObject("SldWorks.Application");
-            if (!app.RevisionNumber().StartsWith("32.")) throw new Exception("This build requires SOLIDWORKS 2024 (revision 32).");
+            CheckRevision(app.RevisionNumber());
             string root = Generator.ProjectRoot();
             if(args.Length>0 && args[0]=="--drawing-window") {
                 using(var picker=new FolderBrowserDialog {Description=PluginLanguage.Text("选择一级或二级减速器生成目录","Choose a one- or two-stage reducer model folder."),ShowNewFolderButton=false})

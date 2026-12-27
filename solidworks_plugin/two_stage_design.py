@@ -169,6 +169,7 @@ def model_parameters(values):
     model = json.loads(TEMPLATE.read_text(encoding="utf-8-sig"))
     spec = model["two_stage"]
     high, low = spec["high_pair"], spec["low_pair"]
+    original_high, original_low = high.copy(), low.copy()
     for name, pair in (("high", high), ("low", low)):
         for source, destination in (("module", "module"), ("pinion_teeth", "pinion_teeth"),
                                     ("wheel_teeth", "wheel_teeth"), ("pinion_width", "pinion_width"),
@@ -182,20 +183,46 @@ def model_parameters(values):
     shafts["intermediate"]["center_x"] = low_distance
     shafts["input"]["center_x"] = low_distance + high_distance
     input_shaft = shafts["input"]
-    delta = high["pinion_width"] - 40.0
-    input_shaft["sections"][1]["length"] -= delta / 2
-    input_shaft["sections"][3]["length"] -= delta / 2
-    input_shaft["sections"][2].update(
-        length=high["pinion_width"], diameter=high["module"] * (high["pinion_teeth"] / math.cos(math.radians(high["helix_angle"])) - 2.5))
-    high["pinion_start_y"] = (input_shaft["origin_y"] - sum(s["length"] for s in input_shaft["sections"][:3]))
-    for pair, base_pinion_start, base_pinion_width, base_wheel_start, base_wheel_width in (
-        (high, None, None, 122.97, 36.25),
-        (low, 46.47, 62.0, 47.97, 57.0),
-    ):
-        if base_pinion_start is not None:
-            pair["pinion_start_y"] = base_pinion_start + (base_pinion_width - pair["pinion_width"]) / 2
-        pair["wheel_start_y"] = base_wheel_start + (base_wheel_width - pair["wheel_width"]) / 2
+    # Grow each stage by the larger face-width increase. Keep the front wall
+    # fixed, the intermediate shoulder intact and the rear bearing stack together.
+    def growth(pair, original):
+        return max(0.0, *(pair[k] - original[k] for k in ("pinion_width", "wheel_width")))
+
+    front = growth(low, original_low)
+    rear = growth(high, original_high)
+    span = front + rear
     housing = spec["housing"]
+    housing["y_max"] += span
+    for bearing in spec["bearings"]:
+        bearing["rear_y"] += span
+
+    middle = shafts["intermediate"]
+    middle["sections"][1]["length"] += front
+    middle["sections"][3]["length"] += rear
+    middle["keyways"][0]["start"] += front / 2
+    middle["keyways"][1]["start"] += front + rear / 2
+    # Both gears on the intermediate shaft register against the shoulder.
+    low["pinion_start_y"] += front + original_low["pinion_width"] - low["pinion_width"]
+    high["wheel_start_y"] += front
+
+    output = shafts["output"]
+    output["origin_y"] += span
+    output["sections"][3]["length"] += rear
+    output["sections"][5]["length"] += front
+    output["keyways"][1]["start"] += rear + front / 2
+    low["wheel_start_y"] += front + original_low["wheel_width"] - low["wheel_width"]
+
+    input_shaft["origin_y"] += span
+    input_shaft["keyways"][0]["start"] += span
+    sections = input_shaft["sections"]
+    delta = high["pinion_width"] - original_high["pinion_width"]
+    # Share only surplus room between the journals, never subtract growth
+    # from the short journal next to the rear bearing.
+    sections[1]["length"] += (rear - delta) / 2
+    sections[3]["length"] += front + (rear - delta) / 2
+    sections[2].update(
+        length=high["pinion_width"], diameter=high["module"] * (high["pinion_teeth"] / math.cos(math.radians(high["helix_angle"])) - 2.5))
+    high["pinion_start_y"] = input_shaft["origin_y"] - sum(s["length"] for s in sections[:3])
     gears = ((shafts["input"], high, "pinion_teeth"), (shafts["intermediate"], high, "wheel_teeth"),
              (shafts["intermediate"], low, "pinion_teeth"), (shafts["output"], low, "wheel_teeth"))
     extents = [(shaft["center_x"], (pair["module"] * pair[teeth] / math.cos(math.radians(pair["helix_angle"])) + 2 * pair["module"]) / 2)
@@ -207,7 +234,7 @@ def model_parameters(values):
     housing["axis_height"] = housing["upper_height"] = max(105.0, largest + 18)
     model["migration_notes"] = [
         "二级设计以输入功率和转速为起点，分别计算两级齿轮的齿面接触应力和齿根弯曲应力，并校核三根轴及轴承。",
-        "此模型沿用参考件轴颈、轴承、键和轴向装配链；改变这些尺寸需重新进行设计校核。",
+        "此模型沿用参考件轴颈、轴承和键规格，按齿宽调整轴向装配链；改变这些尺寸需重新进行设计校核。",
     ]
     return model
 
@@ -430,7 +457,7 @@ def calculate(raw, *, automatic=False):
             "limitations": ["材料许用值及载荷系数需按工况人工复核。",
                             "轴采用简支梁危险截面初算，尚需全轴疲劳、键配合及轴承实际载荷校核。",
                             "联轴器为目录初选；原生装配没有联轴器实体，油池、密封和润滑系统也尚未建模。",
-                            "原生模型沿用参考装配的轴颈、轴承、键及轴向链，尚未校核整机干涉和制造公差。"]}
+                            "原生模型沿用参考装配的轴颈、轴承和键规格，轴向尺寸随齿宽调整，尚未校核整机干涉和制造公差。"]}
 
 
 def _write_json(path, payload):
@@ -551,7 +578,7 @@ def _report(project, design):
         actual = check.get("value", "适用" if name.endswith("coefficient_domain") else "—")
         limit = check.get("limit", check.get("minimum", check.get("limits", "—")))
         lines.append(f"| {_check_label(name)} | {_report_value(actual)} | {_report_value(limit)} | {'满足' if check['passed'] else '需调整'} |")
-    lines += ["", "## 模型参数", "", "齿轮和轴线尺寸来自本设计结果；轴颈、轴承、键和轴向安装链沿用参考模型，详见同目录 model_parameters.json。", "",
+    lines += ["", "## 模型参数", "", "齿轮和轴线尺寸来自本设计结果；轴颈、轴承和键规格沿用参考模型，轴向安装尺寸随齿宽调整，详见同目录 model_parameters.json。", "",
               "## 后续复核", ""]
     lines += ["- " + line for line in design["limitations"]]
     lines += ["", f"设计输入：{json.dumps(values, ensure_ascii=False)}", ""]
