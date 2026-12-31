@@ -116,7 +116,10 @@ class Launcher
             var app = (SldWorks)Marshal.GetActiveObject("SldWorks.Application");
             CheckRevision(app.RevisionNumber());
             string root = Generator.ProjectRoot();
-            if(args.Length>0 && args[0]=="--drawing-window") {
+            if(args.Length>1&&args[0]=="--two-native-tree") {
+                var changes=args.Length>2?new JavaScriptSerializer().Deserialize<NativeTwoStage.Edit[]>(File.ReadAllText(args[2])):new NativeTwoStage.Edit[0];
+                Console.WriteLine(NativeTwoStage.Generate(app,args[1],changes));
+            } else if(args.Length>0 && args[0]=="--drawing-window") {
                 using(var picker=new FolderBrowserDialog {Description=PluginLanguage.Text("选择一级或二级减速器生成目录","Choose a one- or two-stage reducer model folder."),ShowNewFolderButton=false})
                     if(picker.ShowDialog()==DialogResult.OK)
                         MessageBox.Show(Generator.ExportReducerDrawings(app,picker.SelectedPath),PluginLanguage.Text("工程图生成","Generate Drawings"));

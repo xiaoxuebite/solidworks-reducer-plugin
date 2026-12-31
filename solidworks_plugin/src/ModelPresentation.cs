@@ -25,7 +25,7 @@ namespace ReducerSW {
             IEnumerable<string> names;
             if(p.schema_version==5) {
                 var spec=p.two_stage;
-                names=TwoStageDrawingParts(spec).Concat(spec.bearings.Select(b=>b.name))
+                names=TwoStageDrawingParts(spec).Concat(spec.bearings.Select(b=>b.name+"_bearing"))
                     .Concat(spec.hardware_version==2?TPlanHardware(spec).Select(i=>Path.GetFileNameWithoutExtension(i.file)):new string[0]);
             } else {
                 names=OneStageDrawingParts.Concat(HardwarePartNames)
@@ -66,10 +66,10 @@ namespace ReducerSW {
             {"involute","渐开线"},{"twisted","扭转"},{"tooth","齿"},{"pattern","阵列"},
             {"circular","圆周"},{"combined","合并"},{"continuous","连续"},{"chamfer","倒角"},
             {"chamfers","倒角"},{"thread","装饰螺纹"},{"shank","杆"},{"nominal","公称"},
-            {"head","头"},{"section","截面"},{"side","侧"},{"wall","壁"},
+            {"lifting","起吊"},{"eye","耳"},{"head","头"},{"section","截面"},{"side","侧"},{"wall","壁"},
             {"base","底"},{"split","分型"},{"groove","槽"},{"cheek","侧板"},
             {"clearance","通孔"},{"tap","螺孔"},{"taps","螺孔"},{"diameter","直径"},
-            {"radius","半径"},{"station","轴向位置"},{"axial","轴向"},{"radial","径向"}
+            {"radius","半径"},{"shim","调整垫片"},{"collar","轴环"},{"dipstick","油标"},{"station","轴向位置"},{"axial","轴向"},{"radial","径向"}
             ,{"vertical","纵向"},{"top","上"},{"bottom","下"},{"inner","内"},{"outer","外"}
             ,{"active","主体"},{"bridge","连接"},{"major","大径"}
             ,{"drill","底孔"},{"aperture","开口"},{"tangent","相切"},{"shell","壳体"}
@@ -83,6 +83,9 @@ namespace ReducerSW {
         public static string ModelId(string path) {
             if(String.IsNullOrEmpty(path))return path;
             string file=Path.GetFileNameWithoutExtension(path),id;
+            if(file=="二级箱盖")return "cover";
+            if(file=="二级输出轴")return "output_shaft";
+            if(file=="二级中间轴")return "intermediate_shaft";
             return ModelIds.TryGetValue(file,out id)?id:file;
         }
         internal static string ChineseFile(string file) {
@@ -96,7 +99,13 @@ namespace ReducerSW {
             return PluginLanguage.English?file:chinese;
         }
         public static string OutputPath(string folder,string file) { return Path.Combine(folder,OutputFile(file)); }
+        internal static string TwoStagePath(string folder,string file) {
+            string title=OutputFile(file);
+            return Path.Combine(folder,(title=="箱盖.SLDPRT"||title=="中间轴.SLDPRT"||title=="输出轴.SLDPRT"?"二级":"")+title);
+        }
         public static string FindModel(string folder,string file) {
+            string staged=Path.Combine(folder,"二级"+ChineseFile(file));
+            if(File.Exists(staged)&&ModelId(staged)==Path.GetFileNameWithoutExtension(file))return staged;
             string preferred=OutputPath(folder,file);
             if(File.Exists(preferred))return preferred;
             string alternate=Path.Combine(folder,PluginLanguage.English?ChineseFile(file):file);
@@ -108,6 +117,7 @@ namespace ReducerSW {
             var instance=Regex.Match(stem,@"^(.*?)(-\d+)$");
             string suffix=instance.Success?instance.Groups[2].Value:"";
             if(instance.Success)stem=instance.Groups[1].Value;
+            if(stem=="two_vent")return "二级通气器"+suffix;
             if(stem=="cover")return "箱盖"+suffix;
             if(stem=="housing")return "下箱体"+suffix;
             if(stem=="reducer_assembly")return "减速器总装"+suffix;

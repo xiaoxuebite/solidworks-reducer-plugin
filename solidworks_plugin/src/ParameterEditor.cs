@@ -19,7 +19,7 @@ namespace ReducerSW {
             return new CheckBox{Text=PluginLanguage.Text("添加装配配合（取消勾选时按计算位置固定零件）","Add mates (clear to fix components at their calculated positions)"),
                 Checked=true,Dock=dock,AutoSize=true,Padding=new Padding(12,6,8,6)};
         }
-        static DataGridView Grid() {
+        internal static DataGridView Grid() {
             var grid=new DataGridView{Dock=DockStyle.Fill,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,
                 AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,
                 ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.AutoSize,

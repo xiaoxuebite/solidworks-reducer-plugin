@@ -9,6 +9,12 @@
 `solidworks_plugin/` 包含插件源码、构建脚本和样例。根目录的 Python 文件及 `model_generator/` 中的计算模块为插件提供参数计算与说明书功能，原生模型由 SOLIDWORKS API 生成。
 
 
+## 二级减速器建模更新
+
+二级箱盖增加双侧吊耳，轴承座采用上斜筋、下竖筋。默认含标准件样例生成 47 个零件文件、123 个装配实例。二级建模窗口直接打开「三轴位置」，高速级和低速级的载荷系数均以下标显示。
+
+**旧模型升级**　请在「导入参数生成」中选择旧目录的 `parameters.json`，重新生成整套二级模型。新版「仅装配」需要同批生成的零件和新版 `parts_manifest.json`。安装预编译包时请核对相应 Release 的更新说明。
+
 ## 更新与反馈
 
 我会不定时继续更新这个插件。欢迎在 [GitHub Issues](https://github.com/xiaoxuebite/solidworks-reducer-plugin/issues) 反馈使用中遇到的问题，也欢迎提出改进建议。反馈时可以附上插件版本、SOLIDWORKS 版本、复现步骤和报错截图，方便我定位问题。

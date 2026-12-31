@@ -47,14 +47,43 @@ class TwoStageSmoke {
         Reject(p,s=>s.low_pair.wheel_start_y+=20,"axial mesh overlap");
         Reject(p,s=>s.low_pair.wheel_bore+=1,"wheel/shaft bore");
         Reject(p,s=>s.bearings.First(b=>b.name=="output").rear_y=170,"rear bearing seat");
+        Reject(p,s=>s.housing.x_max=250,"flange washer and bearing boss clearance");
         Reject(p,s=>s.housing.x_min=-80,"gear clearance");
         string[] hardware={"two_hex_bolt_m8x80","two_hex_bolt_m8x30","gb_hex_nut_m8","two_flat_washer_8",
             "two_socket_screw_m6x30","two_socket_screw_m5x10","two_socket_screw_m12x25","two_drain_seal_12",
-            "two_locating_pin","two_inspection_plate","two_inspection_gasket"};
+            "two_locating_pin","two_inspection_plate","two_inspection_gasket","two_vent","two_dipstick",
+            "input_bearing_shim","intermediate_bearing_shim","output_bearing_shim",
+            "input_end_gasket","intermediate_end_gasket","output_end_gasket",
+            "input_front_collar","input_rear_collar","intermediate_front_collar","intermediate_rear_collar",
+            "output_front_collar","output_rear_collar"};
         var hardwarePlan=Generator.PlanTwoStageAssembly(spec,files.Concat(hardware).Select(f=>f+".SLDPRT"));
-        Require(hardwarePlan.Count==103&&hardwarePlan.Count(i=>i.name.Contains("_screw_"))==32,
+        Require(hardwarePlan.Count==123&&hardwarePlan.Count(i=>i.name.Contains("_screw_"))==32,
             "Two-stage reference hardware counts changed.");
         Require(hardwarePlan.Count(i=>i.file=="two_flat_washer_8.SLDPRT")==20,"M8 washer count differs from reference.");
+        var dip=hardwarePlan.Single(i=>i.name=="two_dipstick");
+        var h=spec.housing;
+        Require(Math.Abs(dip.placement[0]-Math.Sqrt(.5))<1e-8&&Math.Abs(dip.placement[2]+Math.Sqrt(.5))<1e-8,
+            "Gauge axis must slope inwards by 45 degrees.");
+        Require(Math.Abs(dip.x+18*dip.placement[0]-h.x_min+13)<1e-7&&
+            Math.Abs(dip.z+18*dip.placement[2]-h.axis_height+32)<1e-7&&
+            dip.y>spec.low_pair.wheel_start_y+spec.low_pair.wheel_width+12,"Gauge seat or wheel clearance");
+        var plate=hardwarePlan.Single(i=>i.name=="inspection_plate");
+        Require(Math.Abs(plate.z-h.axis_height-h.upper_height-1)<1e-7,"Hatch gasket stack");
+        var screwsM5=hardwarePlan.Where(i=>i.name.StartsWith("inspection_screw_")).ToArray();
+        Require(screwsM5.Select(i=>new {i.x,i.y}).Distinct().Count()==4,"Duplicated hatch screw");
+        foreach(var screw in screwsM5)Require(Math.Abs(Math.Abs(screw.x-plate.x)-53.625)<1e-7&&
+            Math.Abs(Math.Abs(screw.y-plate.y)-40.625)<1e-7&&Math.Abs(screw.z-plate.z-2.6)<1e-7,
+            "Inspection screws must follow the reference mounting pattern.");
+        Reject(p,s=>s.housing.floor_thickness=31,"insufficient gauge length");
+        foreach(var b in spec.bearings)foreach(bool front in new[]{true,false}) {
+            string tag=b.name+(front?"_front":"_rear");
+            var shim=hardwarePlan.Single(i=>i.name==tag+"_shim");
+            var gasket=hardwarePlan.Single(i=>i.name==tag+"_gasket");
+            var collar=hardwarePlan.Single(i=>i.name==tag+"_collar");
+            Require(Math.Abs(shim.y-(front?b.front_y-(b.name=="intermediate"?.5:1):b.rear_y+b.width))<1e-6,"Shim station "+tag);
+            Require(Math.Abs(gasket.y-(front?spec.housing.y_min-1:spec.housing.y_max))<1e-6,"Gasket station "+tag);
+            Require(front?Math.Abs(collar.y-b.front_y-b.width)<1e-6:collar.y<b.rear_y,"Collar station "+tag);
+        }
         foreach(var variant in new[]{new{thickness=6.0,length=30},new{thickness=12.0,length=35},
                                      new{thickness=18.0,length=40},new{thickness=24.0,length=45},
                                      new{thickness=35.0,length=55}}) {
@@ -68,9 +97,9 @@ class TwoStageSmoke {
             foreach(var instance in screws) {
                 bool front=instance.name.Contains("_front_");
                 double face=front?changedCover.housing.y_min:changedCover.housing.y_max;
-                Require(Math.Abs(instance.y-face-(front?-variant.thickness:variant.thickness))<1e-7,
+                Require(Math.Abs(instance.y-face-((front?-1:1)*(variant.thickness+1)))<1e-7,
                     "End-cover screw head did not follow the outer face.");
-                double engagement=variant.length-variant.thickness;
+                double engagement=variant.length-variant.thickness-1;
                 Require(engagement>=12&&engagement<=24,"End-cover screw does not fit the tapped depth.");
             }
         }
@@ -84,6 +113,6 @@ class TwoStageSmoke {
         Generator.Validate(changed);
         var updatedPlan=Generator.PlanTwoStageAssembly(changed.two_stage,files.Select(f=>f+".SLDPRT"));
         Require(Math.Abs(updatedPlan.Single(i=>i.name=="input_shaft").x-input.center_x)<1e-7,"Module edit did not update assembly position.");
-        Console.WriteLine("Two-stage legacy 25-instance and hardware 103-instance plans: PASS");return 0;
+        Console.WriteLine("Two-stage legacy 25-instance and hardware 123-instance plans: PASS");return 0;
     }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}}
 }

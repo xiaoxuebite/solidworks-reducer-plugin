@@ -124,9 +124,53 @@ namespace ReducerSW {
             Row(g,"ratio_distribution_factor",PluginLanguage.Text("高速/低速级分配系数 λ","High/low stage split factor λ"),1.31,"—",PluginLanguage.Text("自动分配齿数时使用","Used for automatic tooth allocation"));Row(g,"speed_tolerance",PluginLanguage.Text("输出转速允许偏差","Output speed tolerance"),0.05,PluginLanguage.Text("比例","Fraction"),PluginLanguage.Text("0.05 表示 5%","0.05 means 5%"));
             Row(g,"high_pinion_teeth",PluginLanguage.Text("高速级小齿轮齿数","High-stage pinion teeth"),29,PluginLanguage.Text("齿","teeth"),"");Row(g,"high_wheel_teeth",PluginLanguage.Text("高速级大齿轮齿数","High-stage gear teeth"),114,PluginLanguage.Text("齿","teeth"),"");
             Row(g,"low_pinion_teeth",PluginLanguage.Text("低速级小齿轮齿数","Low-stage pinion teeth"),38,PluginLanguage.Text("齿","teeth"),"");Row(g,"low_wheel_teeth",PluginLanguage.Text("低速级大齿轮齿数","Low-stage gear teeth"),114,PluginLanguage.Text("齿","teeth"),"");}
+        // Keep each K and its full index together on the coefficient line.
+        sealed class GearNote : Label {
+            readonly string intro=PluginLanguage.Text(
+                "高速级和低速级分别进行齿面接触强度与齿根弯曲强度初算。许用应力需计入寿命和安全修正。",
+                "Check tooth contact and root bending strength separately for each stage. Include life and safety factors in allowable stresses.");
+            readonly string prefix=PluginLanguage.Text("请查图表后填写 ","Use the charts to enter ");
+            static readonly string[] indices={"v","Hα","Fα","Hβ","Fβ"};
+            public GearNote() {
+                Dock=DockStyle.Top;Height=65;Padding=new Padding(4,5,4,3);
+                ForeColor=Color.FromArgb(65,75,88);
+                Text=intro+"\n"+prefix+String.Join(PluginLanguage.Text("、",", "),indices.Select(i=>"K"+i))+PluginLanguage.Text("。",".");
+                SetStyle(ControlStyles.ResizeRedraw,true);
+                FitText();
+            }
+            const TextFormatFlags flags=TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding;
+            int introHeight;
+            protected override void OnResize(EventArgs e) {base.OnResize(e);FitText();}
+            protected override void OnFontChanged(EventArgs e) {base.OnFontChanged(e);FitText();}
+            void FitText() {
+                int width=ClientSize.Width-Padding.Horizontal;
+                if(width<=0||String.IsNullOrEmpty(intro))return;
+                introHeight=TextRenderer.MeasureText(intro,Font,new Size(width,Int32.MaxValue),flags|TextFormatFlags.WordBreak).Height;
+                int needed=Padding.Vertical+introHeight+Font.Height*3/2;
+                if(Height!=needed)Height=needed;
+            }
+            protected override void OnPaint(PaintEventArgs e) {
+                var bounds=new Rectangle(Padding.Left,Padding.Top,ClientSize.Width-Padding.Horizontal,introHeight);
+                TextRenderer.DrawText(e.Graphics,intro,Font,bounds,ForeColor,flags|TextFormatFlags.WordBreak);
+                int x=bounds.Left,y=bounds.Bottom+Math.Max(1,Font.Height/6);
+                using(var small=new Font(Font.FontFamily,Font.Size*.75f,Font.Style,Font.Unit)) {
+                    Action<string,Font,int> draw=(text,font,drop)=>{
+                        TextRenderer.DrawText(e.Graphics,text,font,new Point(x,y+drop),ForeColor,flags);
+                        x+=TextRenderer.MeasureText(e.Graphics,text,font,Size.Empty,flags).Width;
+                    };
+                    draw(prefix,Font,0);
+                    for(int i=0;i<indices.Length;i++) {
+                        if(i!=0)draw(PluginLanguage.Text("、",i==indices.Length-1?", and ":", "),Font,0);
+                        draw("K",Font,0);
+                        draw(indices[i],small,Font.Height-small.Height+Math.Max(1,Font.Height/8));
+                    }
+                    draw(PluginLanguage.Text("。","."),Font,0);
+                }
+            }
+        }
         void BuildGear(int pageIndex,string prefix,TextBox summary){var tabs=new TabControl{Dock=DockStyle.Fill};var parameters=new TabPage(PluginLanguage.Text("材料、几何与载荷系数","Materials, geometry, and load factors"));var computed=new TabPage(PluginLanguage.Text("当前校核结果","Current check results"));
             tabs.TabPages.Add(parameters);tabs.TabPages.Add(computed);pages[pageIndex].Controls.Add(tabs);
-            var g=InputGrid(parameters,PluginLanguage.Text("高速级和低速级分别进行齿面接触强度与齿根弯曲强度初算。许用应力需计入寿命和安全修正。Kv、KHα、KFα、KHβ、KFβ 请查图表后填写。","Each stage is checked for tooth contact and root bending strength. Include service life and safety corrections in allowable stresses. Look up Kv, KHα, KFα, KHβ, and KFβ."));computed.Controls.Add(summary);
+            var g=InputGrid(parameters,"");parameters.Controls.Add(new GearNote());computed.Controls.Add(summary);
             bool high=prefix=="high";
             GearTypeRow(g,prefix+"_gear_type");
             Row(g,prefix+"_helix_angle",PluginLanguage.Text("小齿轮螺旋角","Pinion helix angle"),0.0,"°",PluginLanguage.Text("正负号表示旋向；配对大齿轮自动取反，直齿填 0","The sign sets helix hand. The mating wheel has the opposite hand. Enter 0 for spur gears."));

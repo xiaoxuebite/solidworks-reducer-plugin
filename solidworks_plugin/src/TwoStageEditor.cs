@@ -25,19 +25,19 @@ namespace ReducerSW {
         public TwoStageEditor(string file,bool chooseOutputDirectory) {
             SuspendLayout();
             ToolbarIcons.ApplyWindowIcon(this);
-            Text=PluginLanguage.Text("二级减速器 — 参数化建模","Two-stage reducer — Parametric modeling");
-            Width=1080;Height=760;MinimumSize=new Size(760,550);StartPosition=FormStartPosition.CenterScreen;
+            Text=PluginLanguage.Text("二级减速器 — 参数化建模（mm）","Two-stage reducer — Parametric modeling (mm)");
+            Width=1000;Height=620;MinimumSize=new Size(800,500);StartPosition=FormStartPosition.CenterScreen;
             Font=new Font("Microsoft YaHei UI",10);
             working=new JavaScriptSerializer().Deserialize<Parameters>(File.ReadAllText(file));Generator.Validate(working);
             source=File.ReadAllText(file);
             BuildTables(working.two_stage);
-            var note=new Label{Dock=DockStyle.Top,Height=78,Padding=new Padding(12,9,12,4),
+            var note=new Label{Dock=DockStyle.Top,Height=85,Padding=new Padding(10),
                 Text=PluginLanguage.Text("三根轴、键槽、两级齿轮副、轴承及箱体在各页编辑，尺寸单位为 mm。\n修改齿数、法面模数或螺旋角后点击“同步中心距”，再校验轴承座、齿轮孔和箱体净空。生成时另存参数快照。","Edit shafts, keys, gear pairs, bearings, and housing on the corresponding tabs. Dimensions are in mm.\nAfter changing tooth counts, normal module, or helix angle, synchronize center distances and validate bearing seats, bores, and housing clearance.")};
             summary=new Label{Dock=DockStyle.Bottom,Height=40,Padding=new Padding(12,8,12,4)};
             var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,FlowDirection=FlowDirection.RightToLeft,Padding=new Padding(8)};
             var cancel=ParameterEditor.ActionButton(PluginLanguage.Text("取消","Cancel"),100);cancel.DialogResult=DialogResult.Cancel;
             var generate=ParameterEditor.ActionButton(PluginLanguage.Text("生成模型","Generate model"),125);
-            var save=ParameterEditor.ActionButton(PluginLanguage.Text("另存参数","Save parameters as"),110);
+            var save=ParameterEditor.ActionButton(PluginLanguage.Text("另存参数","Save parameters as"),125);
             var sync=ParameterEditor.ActionButton(PluginLanguage.Text("同步中心距","Sync center distances"),125);
             var validate=ParameterEditor.ActionButton(PluginLanguage.Text("校验参数","Validate parameters"),110);
             validate.Click+=(s,e)=>{try{UpdateSummary(Parse());MessageBox.Show(this,PluginLanguage.Text("二级参数校验通过。","Two-stage parameters passed validation."),PluginLanguage.Text("参数校验","Parameter validation"));}catch(Exception ex){MessageBox.Show(this,PluginLanguage.ErrorText(ex.Message),PluginLanguage.Text("参数校验","Parameter validation"));}};
@@ -63,7 +63,7 @@ namespace ReducerSW {
                     File.WriteAllText(SnapshotPath,source);DialogResult=DialogResult.OK;Close();
                 }catch(Exception ex){MessageBox.Show(this,PluginLanguage.ErrorText(ex.Message),PluginLanguage.Text("参数校验","Parameter validation"));}};
             buttons.Controls.Add(cancel);buttons.Controls.Add(generate);buttons.Controls.Add(save);buttons.Controls.Add(sync);buttons.Controls.Add(validate);
-            Controls.Add(tabs);Controls.Add(summary);Controls.Add(addMates);Controls.Add(buttons);Controls.Add(note);CancelButton=cancel;
+            Controls.Add(tabs);Controls.Add(summary);Controls.Add(note);Controls.Add(addMates);Controls.Add(buttons);CancelButton=cancel;
             UpdateSummary(Parse());
             AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
             ResumeLayout(false);
@@ -93,16 +93,10 @@ namespace ReducerSW {
         }
         static string ShaftName(string name){return name=="input"?PluginLanguage.Text("输入轴","Input shaft"):name=="intermediate"?PluginLanguage.Text("中间轴","Intermediate shaft"):PluginLanguage.Text("输出轴","Output shaft");}
         DataGridView Page(string name) {
-            var grid=new DataGridView{Dock=DockStyle.Fill,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,
-                AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,
-                ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.AutoSize,
-                AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells};
-            grid.DefaultCellStyle.WrapMode=DataGridViewTriState.True;
-            grid.ColumnHeadersDefaultCellStyle.WrapMode=DataGridViewTriState.True;
+            var grid=ParameterEditor.Grid();
             grid.DefaultCellStyle.Alignment=DataGridViewContentAlignment.MiddleLeft;
             grid.DefaultCellStyle.Padding=new Padding(6,0,6,0);
             grid.ColumnHeadersDefaultCellStyle.Alignment=DataGridViewContentAlignment.MiddleLeft;
-            grid.ColumnHeadersDefaultCellStyle.Padding=new Padding(3,5,3,5);
             grid.Columns.Add("item",PluginLanguage.Text("零件 / 位置","Part / position"));grid.Columns.Add("parameter",PluginLanguage.Text("参数","Parameter"));grid.Columns.Add("value",PluginLanguage.Text("数值","Value"));
             grid.Columns[0].ReadOnly=true;grid.Columns[1].ReadOnly=true;
             // DataGridView has no row-spanning cells. Paint consecutive equal

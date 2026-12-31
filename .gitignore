@@ -7,6 +7,8 @@ __pycache__/
 *.log
 solidworks_plugin/bin/
 solidworks_plugin/output/
+solidworks_plugin/dist/
+solidworks_plugin/native_templates/
 solidworks_plugin/design_projects/
 solidworks_plugin/parameter_sets/
 solidworks_plugin/.bridge/

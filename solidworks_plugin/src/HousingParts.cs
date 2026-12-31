@@ -428,7 +428,7 @@ namespace ReducerSW {
             doc.ClearSelection2(true);
             RecordHousingThread(doc,spec.name);
         }
-        static string HPart(SldWorks app,HouseFeatureSpec[] features,string name,string output,List<object> metrics,double[] expected) {
+        static string HPart(SldWorks app,HouseFeatureSpec[] features,string name,string output,List<object> metrics,double[] expected,bool twoStage=false) {
             var doc=NewDocument(app,1,name);var planes=new Dictionary<string,Feature>();
             int activationError=0;
             if(app.ActivateDoc3(doc.GetTitle(),false,0,ref activationError)==null||activationError!=0)
@@ -439,6 +439,7 @@ namespace ReducerSW {
                 GenerationControl.Checkpoint(progress);
                 Console.WriteLine("Housing "+name+" "+(++index)+"/"+features.Length+": "+feature.name);
                 HFeature(app,doc,feature,planes,expected);
+                if(feature.name=="Dipstick_Boss")planes[HPlaneKey(feature)].Name=PluginLanguage.Text("油标安装基准","Dipstick datum");
             }
             doc.ClearSelection2(true);doc.BlankRefGeom();doc.ClearSelection2(true);
             bool rebuilt=doc.ForceRebuild3(false);
@@ -446,7 +447,7 @@ namespace ReducerSW {
             if(issues.Length>0)throw new Exception(ModelPresentation.Name(name)+"重建检查失败："+
                 String.Join("、",issues.Select(f=>f.name+"（代码 "+f.error+"）")));
             if(!rebuilt)throw new Exception(ModelPresentation.Name(name)+"无法强制重建。");
-            string path=ModelPresentation.OutputPath(output,name+".SLDPRT");Save(doc,path);
+            string path=twoStage?ModelPresentation.TwoStagePath(output,name+".SLDPRT"):ModelPresentation.OutputPath(output,name+".SLDPRT");Save(doc,path);
             var bodies=(object[])((PartDoc)doc).GetBodies2(0,false);
             if(bodies==null||bodies.Length!=1)throw new Exception("Housing must remain a single merged solid: "+name);
             var body=(Body2)bodies[0];

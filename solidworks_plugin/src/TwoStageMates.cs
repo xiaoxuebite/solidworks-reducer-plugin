@@ -232,10 +232,12 @@ namespace ReducerSW {
             TRecord(mates,housing,cover,"coincident",TPlaneMate(app,doc,assembly,housing,1,cover,1,0,"cover_y"));
             TRecord(mates,housing,cover,"coincident",TPlaneMate(app,doc,assembly,housing,2,cover,2,0,"cover_x"));
             TRecord(mates,housing,cover,"distance",TPlaneMate(app,doc,assembly,housing,0,cover,0,spec.housing.axis_height,"cover_split"));
+            // A boss on one station can match another station's bore within the radius tolerance.
+            Func<string,double[]> station=name=>new[]{M(TShaft(spec,name).center_x),0.0,M(spec.housing.axis_height)};
             foreach(var shaft in spec.shafts) {
                 GenerationControl.Checkpoint(PluginLanguage.Text("正在配合：","Mating: ")+ModelPresentation.Name(shaft.name+"_shaft"));
                 var component=parts[shaft.name+"_shaft"];var bearing=TBearing(spec,shaft.name);
-                TRecord(mates,housing,component,"concentric",TConcentric(app,doc,assembly,housing,component,bearing.outer_diameter/2+.05,bearing.inner_diameter/2,shaft.name+"_shaft_axis"));
+                TRecord(mates,housing,component,"concentric",TConcentric(app,doc,assembly,housing,component,bearing.outer_diameter/2+.05,bearing.inner_diameter/2,shaft.name+"_shaft_axis",station(shaft.name)));
                 TRecord(mates,housing,component,"distance",TPlaneMate(app,doc,assembly,housing,1,component,2,Math.Abs(shaft.origin_y),shaft.name+"_shaft_axial"));
             }
             // Hold the initial tooth phase while creating and solving the gear mates.
@@ -251,7 +253,7 @@ namespace ReducerSW {
             }
             foreach(var bearing in spec.bearings)foreach(string side in new[]{"front","rear"}) {
                 var component=parts[bearing.name+"_bearing_"+side];
-                TRecord(mates,housing,component,"concentric",TConcentric(app,doc,assembly,housing,component,bearing.outer_diameter/2+.05,bearing.outer_diameter/2,bearing.name+"_bearing_"+side+"_seat"));
+                TRecord(mates,housing,component,"concentric",TConcentric(app,doc,assembly,housing,component,bearing.outer_diameter/2+.05,bearing.outer_diameter/2,bearing.name+"_bearing_"+side+"_seat",station(bearing.name)));
                 double y=side=="front"?bearing.front_y:bearing.rear_y;
                 TRecord(mates,housing,component,"distance",TPlaneMate(app,doc,assembly,housing,1,component,2,Math.Abs(y),bearing.name+"_bearing_"+side+"_axial"));
             }
@@ -263,8 +265,8 @@ namespace ReducerSW {
             foreach(var shaft in spec.shafts)foreach(string side in new[]{"front","rear"}) {
                 var bearing=TBearing(spec,shaft.name);var component=parts[shaft.name+"_"+side+"_end_cover"];
                 string label=shaft.name+"_"+side+"_end_cover";
-                TRecord(mates,housing,component,"concentric",TConcentric(app,doc,assembly,housing,component,bearing.outer_diameter/2+.05,bearing.outer_diameter/2+8,label+"_axis"));
-                double y=side=="front"?spec.housing.y_min-spec.end_cover_thickness:spec.housing.y_max;
+                TRecord(mates,housing,component,"concentric",TConcentric(app,doc,assembly,housing,component,bearing.outer_diameter/2+.05,TDetailed(spec)?TCapRadius(bearing):bearing.outer_diameter/2+8,label+"_axis",station(shaft.name)));
+                double y=TCapY(spec,bearing,side=="front");
                 TRecord(mates,housing,component,"distance",TPlaneMate(app,doc,assembly,housing,1,component,2,Math.Abs(y),label+"_axial"));
             }
             TRecord(mates,parts["input_shaft"],parts["high_wheel"],"gear",

@@ -61,6 +61,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Design wizard test compilation failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Design wizard smoke test failed.' }
 Invoke-PluginPython (Join-Path $PSScriptRoot 'tests\check_two_stage_design.py')
 if ($LASTEXITCODE -ne 0) { throw 'Two-stage design calculation and report test failed.' }
+$editorTwo = Join-Path $build 'TwoStageEditorSmoke.exe'
+& $compiler /nologo /platform:x64 /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:$addin /out:$editorTwo (Join-Path $PSScriptRoot 'tests\TwoStageEditorSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Two-stage editor test compilation failed.' }
+& $editorTwo
+if ($LASTEXITCODE -ne 0) { throw 'Two-stage editor test failed.' }
 $twoWizardTest = Join-Path $build 'TwoStageDesignWizardSmoke.exe'
 & $compiler /nologo /platform:x64 /reference:System.Web.Extensions.dll /reference:System.Windows.Forms.dll /reference:$interop /reference:$addin /out:$twoWizardTest (Join-Path $PSScriptRoot 'tests\TwoStageDesignWizardSmoke.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Two-stage design wizard test compilation failed.' }

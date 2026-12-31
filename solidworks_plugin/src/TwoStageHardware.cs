@@ -6,13 +6,12 @@ using SolidWorks.Interop.sldworks;
 
 namespace ReducerSW {
     public static partial class Generator {
-        const double TEndFlangeProjection=20;
         const double TEndFlangeHeight=35;
         const double TEndCoverTapDepth=24;
         internal static int TEndCoverScrewLength(double thickness) {
             foreach(int length in new[]{20,25,30,35,40,45,50,55,60,65,70,75,80}
                 .OrderBy(length=>Math.Abs(length-thickness-22)))
-                if(length-thickness>=12 && length-thickness<=TEndCoverTapDepth) return length;
+                if(length-thickness-TJoint>=12 && length-thickness<=TEndCoverTapDepth) return length;
             throw new ArgumentException("端盖厚度超出当前 M6 螺钉长度与有效旋入深度范围。");
         }
         static string TEndCoverScrewName(TwoStageSpec spec) {
@@ -26,17 +25,30 @@ namespace ReducerSW {
         static List<TFlangeSite> TFlangeSites(TwoStageSpec spec) {
             var h=spec.housing;double output=TShaft(spec,"output").center_x;
             double middle=TShaft(spec,"intermediate").center_x,input=TShaft(spec,"input").center_x;
-            var xs=new[]{h.x_min+25,(h.x_min+output)/2,(output+middle)/2,(middle+input)/2};
+            double ro=TSeatRadius(TBearing(spec,"output")),rm=TSeatRadius(TBearing(spec,"intermediate")),ri=TSeatRadius(TBearing(spec,"input"));
+            var xs=new[]{output-ro-16,(output+ro+middle-rm)/2,(middle+rm+input-ri)/2,input+ri+12};
             var sites=new List<TFlangeSite>();int index=0;
-            foreach(double y in new[]{h.y_min-12,h.y_max+12})foreach(double x in xs)
+            foreach(double y in new[]{h.y_min+15.5,h.y_max-15.5})foreach(double x in xs)
                 sites.Add(new TFlangeSite{name="flange_"+(++index),x=x,y=y,longBolt=true});
-            sites.Add(new TFlangeSite{name="flange_9",x=h.x_min-13,y=(h.y_min+h.y_max)/2,longBolt=false});
-            sites.Add(new TFlangeSite{name="flange_10",x=h.x_max+13,y=(h.y_min+h.y_max)/2,longBolt=false});
+            sites.Add(new TFlangeSite{name="flange_9",x=h.x_min-11.7,y=(h.y_min+h.y_max)/2-42.9,longBolt=false});
+            sites.Add(new TFlangeSite{name="flange_10",x=h.x_min-11.7,y=(h.y_min+h.y_max)/2+Math.Max(48,TDipSeat(spec)[1]-(h.y_min+h.y_max)/2+22),longBolt=false});
             return sites;
         }
         static double[][] TPinSites(TwoStageSpec spec) {
             var h=spec.housing;double mid=(h.y_min+h.y_max)/2;
-            return new[]{new[]{h.x_min-13,mid-12},new[]{h.x_max+13,mid+12}};
+            return new[]{new[]{h.x_min-11.7,h.y_max-18},new[]{h.x_max+11.7,mid+42.9}};
+        }
+        const int TCastingRevision=3;
+        // Shared by the roof, gasket, cover and all four screw placements.
+        sealed class THatch {
+            public readonly double x=58.5,y=45.5,dx=53.625,dy=40.625,openingX=42,openingY=30,plate=2.6,seal=1,radius=3.25;
+            public double stack {get{return seal+plate;}}
+            public double[][] Holes(double cx,double cy) {
+                return (from u in new[]{-dx,dx} from v in new[]{-dy,dy} select new[]{cx+u,cy+v}).ToArray();
+            }
+            public HouseFeatureSpec Opening(string name,double z,double depth,double cx,double cy) {
+                return TRoundBox(name,"cut",z,depth,cx-openingX,cy-openingY,cx+openingX,cy+openingY,6);
+            }
         }
         static double[] TInspectionCenter(TwoStageSpec spec) {
             var h=spec.housing;
@@ -44,7 +56,7 @@ namespace ReducerSW {
                 (h.y_min+h.y_max)/2};
         }
         static List<double[]> TCoverHoles(TwoStageBearingSet bearing) {
-            double r=bearing.outer_diameter/2+3.5;int n=bearing.name=="output"?6:4;
+            double r=bearing.outer_diameter/2+(bearing.name=="input"?7.25:bearing.name=="intermediate"?6.05:8.6);int n=bearing.name=="output"?6:4;
             var result=new List<double[]>();
             for(int i=0;i<n;i++) {
                 double angle=2*Math.PI*(i+.5)/n;
@@ -58,31 +70,7 @@ namespace ReducerSW {
                 curves=centers.Select(c=>new HouseCurve{kind="circle",center=new[]{c[0],c[1]},radius=radius}).ToArray()};
         }
         static void TAppendHardwareHousingFeatures(TwoStageSpec spec,List<HouseFeatureSpec> lower,List<HouseFeatureSpec> upper) {
-            var h=spec.housing;double mid=(h.y_min+h.y_max)/2;
-            foreach(var pair in new[]{new{label="Front",lo=h.y_min-TEndFlangeProjection,hi=h.y_min+.1},
-                                      new{label="Rear",lo=h.y_max-.1,hi=h.y_max+TEndFlangeProjection}}) {
-                lower.Add(TBoxFeature(pair.label+"_Lower_Flange","boss",h.axis_height-TEndFlangeHeight,TEndFlangeHeight,h.x_min,pair.lo,h.x_max,pair.hi));
-                upper.Add(TBoxFeature(pair.label+"_Upper_Flange","boss",0,TEndFlangeHeight,h.x_min,pair.lo,h.x_max,pair.hi));
-            }
-            foreach(bool front in new[]{true,false}) {
-                double exterior=front?h.y_min:h.y_max;
-                double depth=(front?-1:1)*(TEndFlangeProjection+.05);
-                foreach(var bearing in spec.bearings) {
-                    double x=TShaft(spec,bearing.name).center_x;
-                    // Clear the cover and the M6 heads while retaining the bearing seat in the end wall.
-                    double radius=bearing.outer_diameter/2+9.25;
-                    // An exactly tangent sketch creates a zero-thickness edge in SOLIDWORKS.
-                    if(Math.Abs(radius-TEndFlangeHeight)<.05)radius=TEndFlangeHeight+.05;
-                    double start=exterior+depth;
-                    string name=bearing.name+(front?"_Front":"_Rear")+"_EndCover_Relief";
-                    lower.Add(TBoreFeature(name,start,depth,x,h.axis_height,radius));
-                    upper.Add(TBoreFeature(name,start,depth,x,0,radius));
-                }
-            }
-            lower.Add(TBoxFeature("Left_Lower_Lug","boss",h.axis_height-10,10,h.x_min-18,mid-20,h.x_min+.1,mid+20));
-            lower.Add(TBoxFeature("Right_Lower_Lug","boss",h.axis_height-10,10,h.x_max-.1,mid-20,h.x_max+18,mid+20));
-            upper.Add(TBoxFeature("Left_Upper_Lug","boss",0,10,h.x_min-18,mid-20,h.x_min+.1,mid+20));
-            upper.Add(TBoxFeature("Right_Upper_Lug","boss",0,10,h.x_max-.1,mid-20,h.x_max+18,mid+20));
+            var h=spec.housing;
             foreach(bool longBolt in new[]{true,false}) {
                 var points=TFlangeSites(spec).Where(s=>s.longBolt==longBolt).Select(s=>new[]{s.x,s.y}).ToArray();
                 string label=longBolt?"Long":"Short";double thickness=longBolt?TEndFlangeHeight:10;
@@ -104,32 +92,13 @@ namespace ReducerSW {
                 }
             }
             var c=TInspectionCenter(spec);
-            upper.Add(TBoxFeature("Inspection_Aperture","cut",h.upper_height,-h.roof_thickness,
-                c[0]-25,c[1]-20,c[0]+25,c[1]+20));
+            upper.Add(new THatch().Opening("Inspection_Aperture",h.upper_height,-h.roof_thickness,c[0],c[1]));
             upper.Add(TCircles("Inspection_M5_Taps",new[]{0.0,0.0,h.upper_height},new[]{1.0,0,0},new[]{0.0,1,0},-8,
                 TInspectionHoles(spec),2.55));
-            lower.Add(TBoreFeature("Drain_M12_Tap",h.y_min,-25,h.x_min+50,20,6));
         }
         static double[][] TInspectionHoles(TwoStageSpec spec) {
-            var c=TInspectionCenter(spec);var result=new List<double[]>();
-            foreach(double x in new[]{-32.0,32.0})foreach(double y in new[]{-27.0,27.0})result.Add(new[]{c[0]+x,c[1]+y});
-            return result.ToArray();
-        }
-        static void TDrillEndCover(SldWorks app,TwoStageSpec spec,TwoStageBearingSet bearing,string name,string output,List<object> metrics) {
-            GenerationControl.Checkpoint(PluginLanguage.Text("正在生成：","Generating: ")+ModelPresentation.Name(name));
-            string path=ModelPresentation.OutputPath(output,name+".SLDPRT");int error=0,warning=0;
-            var doc=(ModelDoc2)app.OpenDoc6(path,1,1,"",ref error,ref warning);
-            if(doc==null||error!=0)throw new Exception("Cannot reopen two-stage end cover for screw holes: "+name+" error="+error);
-            try {
-                int activationError=0;
-                if(app.ActivateDoc3(doc.GetTitle(),false,0,ref activationError)==null||activationError!=0)
-                    throw new Exception("Cannot activate two-stage end cover: "+name);
-                var holes=TCoverHoles(bearing);
-                HFeature(app,doc,TCircles("M6_Clearance",new[]{0.0,0.0,0.0},new[]{0.0,1,0},new[]{0.0,0,1},spec.end_cover_thickness,holes,3.3),
-                    new Dictionary<string,Feature>(),null);
-                Save(doc,path);
-                metrics[metrics.Count-1]=Metrics(doc,path);
-            } finally {app.CloseDoc(doc.GetTitle());}
+            var c=TInspectionCenter(spec);
+            return new THatch().Holes(c[0],c[1]);
         }
         static string TMakeSocketScrew(SldWorks app,string output,List<object> metrics,string name,
             double radius,double length,double headRadius,double headHeight,double hexFlats) {
@@ -164,15 +133,15 @@ namespace ReducerSW {
             return SaveWithMetrics(app,doc,ModelPresentation.OutputPath(output,"two_locating_pin.SLDPRT"),metrics);
         }
         static string TMakeInspectionPart(SldWorks app,TwoStageSpec spec,string output,List<object> metrics,bool gasket) {
-            double t=gasket?1.2:5;string name=gasket?"two_inspection_gasket":"two_inspection_plate";
-            var features=new List<HouseFeatureSpec>{TBoxFeature("Plate","boss",0,t,-38,-33,38,33),
-                TBoxFeature("Opening","cut",t,-t,-25,-20,25,20),
+            var hatch=new THatch();double t=gasket?hatch.seal:hatch.plate;string name=gasket?"two_inspection_gasket":"two_inspection_plate";
+            var features=new List<HouseFeatureSpec>{TRoundBox("Plate","boss",0,t,-hatch.x,-hatch.y,hatch.x,hatch.y,hatch.radius),
+                gasket?hatch.Opening("Opening",t,-t,0,0):TCircles("Breather_Tap",new[]{0.0,0.0,t},new[]{1.0,0,0},new[]{0.0,1,0},-t,new[]{new[]{0.0,0}},5.1),
                 TCircles("M5_Clearance",new[]{0.0,0.0,t},new[]{1.0,0,0},new[]{0.0,1,0},-t,
-                    new[]{new[]{-32.0,-27.0},new[]{-32.0,27.0},new[]{32.0,-27.0},new[]{32.0,27.0}},2.75)};
-            return HPart(app,features.ToArray(),name,output,metrics,new[]{-38.0,-33.0,0.0,38.0,33.0,t});
+                    hatch.Holes(0,0),2.75)};
+            return HPart(app,features.ToArray(),name,output,metrics,new[]{-hatch.x,-hatch.y,0.0,hatch.x,hatch.y,t});
         }
         static List<string> TMakeHardware(SldWorks app,TwoStageSpec spec,string output,List<object> metrics) {
-            return new List<string>{
+            var paths=new List<string>{
                 HMakeBolt(app,output,metrics,"two_hex_bolt_m8x80",4,80,13,5.3),
                 HMakeBolt(app,output,metrics,"two_hex_bolt_m8x30",4,30,13,5.3),
                 HMakeNut(app,output,metrics),
@@ -184,6 +153,9 @@ namespace ReducerSW {
                 TMakePin(app,output,metrics),
                 TMakeInspectionPart(app,spec,output,metrics,false),
                 TMakeInspectionPart(app,spec,output,metrics,true)};
+            foreach(var detail in TDetails(spec).GroupBy(d=>d.item.file).Select(g=>g.First()))
+                paths.Add(TBuildDetail(app,detail,output,metrics));
+            return paths;
         }
         static List<AssemblyInstance> TPlanHardware(TwoStageSpec spec) {
             var h=spec.housing;var list=new List<AssemblyInstance>();
@@ -201,26 +173,27 @@ namespace ReducerSW {
                 string side=front?"front":"rear";int index=0;
                 foreach(var offset in TCoverHoles(bearing)) {
                     var origin=new[]{TShaft(spec,bearing.name).center_x+offset[0],
-                        front?h.y_min-spec.end_cover_thickness:h.y_max+spec.end_cover_thickness,
+                        (front?h.y_min:h.y_max)+(front?-1:1)*(spec.end_cover_thickness+TJoint),
                         h.axis_height+offset[1]};
                     list.Add(HInstance(bearing.name+"_"+side+"_screw_"+(++index),TEndCoverScrewName(spec),
                         origin,front?yAxis:new[]{0.0,-1.0,0.0},up));
                 }
             }
-            var c=TInspectionCenter(spec);double gasketZ=h.axis_height+h.upper_height;
+            var c=TInspectionCenter(spec);var hatch=new THatch();double gasketZ=h.axis_height+h.upper_height;
             list.Add(new AssemblyInstance{name="inspection_gasket",file="two_inspection_gasket.SLDPRT",x=c[0],y=c[1],z=gasketZ,
                 placement=new[]{1.0,0,0,0,1,0,0,0,1,c[0],c[1],gasketZ}});
-            list.Add(new AssemblyInstance{name="inspection_plate",file="two_inspection_plate.SLDPRT",x=c[0],y=c[1],z=gasketZ+1.2,
-                placement=new[]{1.0,0,0,0,1,0,0,0,1,c[0],c[1],gasketZ+1.2}});
+            list.Add(new AssemblyInstance{name="inspection_plate",file="two_inspection_plate.SLDPRT",x=c[0],y=c[1],z=gasketZ+hatch.seal,
+                placement=new[]{1.0,0,0,0,1,0,0,0,1,c[0],c[1],gasketZ+hatch.seal}});
             int screw=0;foreach(var hole in TInspectionHoles(spec))
                 list.Add(HInstance("inspection_screw_"+(++screw),"two_socket_screw_m5x10",
-                    new[]{hole[0],hole[1],gasketZ+6.2},down,yAxis));
+                    new[]{hole[0],hole[1],gasketZ+hatch.stack},down,yAxis));
             int pin=0;foreach(var point in TPinSites(spec))
                 list.Add(HInstance("locating_pin_"+(++pin),"two_locating_pin",
                     new[]{point[0],point[1],h.axis_height+10},down,yAxis));
-            var inward=new[]{0.0,1.0,0.0};double drainY=h.y_min-2.2,drainX=h.x_min+50;
-            list.Add(HInstance("drain_screw","two_socket_screw_m12x25",new[]{drainX,drainY,20.0},inward,up));
-            list.Add(HInstance("drain_seal","two_drain_seal_12",new[]{drainX,drainY,20.0},inward,up));
+            var inward=new[]{1.0,0,0};double drainY=(h.y_min+h.y_max)/2,drainX=h.x_min-6.5-2.2;
+            list.Add(HInstance("drain_screw","two_socket_screw_m12x25",new[]{drainX,drainY,TDrainHeight(spec)},inward,up));
+            list.Add(HInstance("drain_seal","two_drain_seal_12",new[]{drainX,drainY,TDrainHeight(spec)},inward,up));
+            list.AddRange(TDetails(spec).Select(d=>d.item));
             return list;
         }
         static void TMateAtHole(SldWorks app,ModelDoc2 doc,AssemblyDoc assembly,
@@ -241,11 +214,11 @@ namespace ReducerSW {
             var housing=parts["housing"];var cover=parts["cover"];double z=spec.housing.axis_height;
             // The drain pair is checked before the repeated fasteners so a
             // failed seat is reported before processing the whole batch.
-            var port=new[]{spec.housing.x_min+50,spec.housing.y_min,20.0};
+            var port=new[]{spec.housing.x_min-6.5,(spec.housing.y_min+spec.housing.y_max)/2,TDrainHeight(spec)};
             var drain=parts["drain_screw"];
-            TMateAtHole(app,doc,assembly,housing,housing,drain,6,6,new[]{0.0,1.0,0.0},port,1,"drain_screw",records);
+            TMateAtHole(app,doc,assembly,housing,housing,drain,6,6,new[]{1.0,0,0},port,0,"drain_screw",records);
             TMateAtHole(app,doc,assembly,drain,drain,parts["drain_seal"],6,6.5,
-                new[]{0.0,1.0,0.0},port,1,"drain_seal",records);
+                new[]{1.0,0,0},port,0,"drain_seal",records);
             foreach(var site in TFlangeSites(spec)) {
                 var bolt=parts[site.name+"_bolt"];var upper=parts[site.name+"_upper_washer"];
                 var lower=parts[site.name+"_lower_washer"];var nut=parts[site.name+"_nut"];
@@ -261,7 +234,7 @@ namespace ReducerSW {
                     var screw=parts[bearing.name+"_"+side+"_screw_"+(++index)];
                     var point=new[]{TShaft(spec,bearing.name).center_x+offset[0],
                         front?spec.housing.y_min:spec.housing.y_max,z+offset[1]};
-                    TMateAtHole(app,doc,assembly,cap,cap,screw,3.3,3,new[]{0.0,1.0,0.0},point,1,
+                    TMateAtHole(app,doc,assembly,cap,cap,screw,3.4,3,new[]{0.0,1.0,0.0},point,1,
                         bearing.name+"_"+side+"_screw_"+index,records);
                 }
             }
@@ -272,6 +245,31 @@ namespace ReducerSW {
                 var screw=parts["inspection_screw_"+(++n)];
                 TMateAtHole(app,doc,assembly,plate,plate,screw,2.75,2.5,new[]{0.0,0.0,1.0},
                     new[]{hole[0],hole[1],z+spec.housing.upper_height},2,"inspection_screw_"+n,records);
+            }
+            // Solve the plate before using it as the vent datum. Otherwise the floating plate can move into the roof.
+            foreach(var d in TDetails(spec)) {
+                var item=d.item;
+                if(item.name=="two_dipstick") {
+                    var gauge=parts[item.name];
+                    TRecord(records,housing,gauge,"concentric",HConcentric(app,doc,assembly,housing,gauge,
+                        6.1,6,TDipAxis(),TDipSeat(spec),"two_dipstick_axis"));
+                    TRecord(records,housing,gauge,"distance",TAddMate(app,doc,assembly,gauge,()=>{
+                        var face=housing.FeatureByName("油标安装基准")??housing.FeatureByName("Dipstick datum");
+                        return face!=null&&TSelectMatePlane(doc,face,false)&&TSelectMatePlane(doc,TPlane(gauge,2),true);
+                    },5,TDipHead,"two_dipstick_seat"));
+                } else if(item.name=="two_vent") {
+                    var driver=plate;
+                    TMateAtHole(app,doc,assembly,driver,driver,parts[item.name],5.1,5,new[]{0.0,0,1},
+                        new[]{item.x,item.y,item.z},2,item.name,records);
+                } else if(d.drilled!=null)ODatum3(app,doc,assembly,parts["housing"],parts[item.name],item.name,records);
+                else {
+                    var b=TBearing(spec,item.name.Split('_')[0]);
+                    var driver=parts[b.name+"_bearing_"+(item.name.Contains("_front_")?"front":"rear")];
+                    bool collar=item.name.EndsWith("_collar");
+                    TMateAtHole(app,doc,assembly,driver,parts["housing"],parts[item.name],
+                        collar?b.inner_diameter/2:b.outer_diameter/2,collar?b.inner_diameter/2:b.outer_diameter/2-1.5,
+                        new[]{0.0,1,0},new[]{item.x,item.y,item.z},1,item.name,records);
+                }
             }
             for(int i=1;i<=2;i++)ODatum3(app,doc,assembly,housing,parts["locating_pin_"+i],"locating_pin_"+i,records);
         }
